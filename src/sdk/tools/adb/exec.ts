@@ -323,8 +323,9 @@ export const adbExecConfig: SdkToolConfig = {
     "Execute a one-shot ADB command without a persistent session. " +
     "Use for adb devices, install, push, or short shell commands. " +
     "When LOG_SAVE is enabled, every call (command + full result) is appended to " +
-    "{LOG_DIR}/local/{YYYY-MM-DD}/<timestamp>-adb_exec.log — same lifecycle as the business log " +
-    "(created on first call), split into _001/_002/... segments once it exceeds LOG_MAX_SIZE_MB " +
+    "{SAVE2FILE_PATH}/{device}/{YYYY-MM-DD}/<timestamp>-adb_exec.log — the same per-device layout " +
+    "as session raw logs (falls back to {LOG_DIR}/local/{device}/{date}/ when SAVE2FILE_PATH is unset), " +
+    "created on first call, split into _001/_002/... segments once it exceeds LOG_MAX_SIZE_MB " +
     "(higher suffix = newer), for offline review. " +
     "A failing command returns its exit code and stderr instead of '(no output)'.",
   inputSchema: {
@@ -412,6 +413,7 @@ export async function adbExecHandler(args: {
   // 交互式会话有 SAVE2FILE_PATH 的原始字节日志，一次性路径没有会话挂靠点，
   // 输出过了终端就丢，故在此单独落一份（与 power_shell_exec 同款机制）。
   appendOneShotLog("adb_exec", {
+    device: finalDeviceName,
     command: formatArgv(["adb", ...cmdArgs]),
     result: result.output,
     elapsedMs: result.elapsedMs,

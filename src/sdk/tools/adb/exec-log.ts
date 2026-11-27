@@ -12,9 +12,12 @@
  *   本模块为 adb 的一次性命令提供自带的落盘能力：
  *     - 每次调用写一个完整事务块（命令行 + 完整结果 + 耗时/退出码摘要），
  *       结构对齐业务日志的 ┌─/└─ 调用边界风格
- *     - 目录：{LOG_DIR ?? "./log"}/local/{YYYY-MM-DD}/
- *       文件名：{YYYY-MM-DD_HHMMSS}-{channel}.log
- *       （秒级时间戳不足以区分同目录的不同通道，故文件名带通道名）
+ *     - 目录与会话日志（FileLogger）同构：{SAVE2FILE_PATH}/{device}/{YYYY-MM-DD}/
+ *       SAVE2FILE_PATH 未启用（空 / "none"）时回落到
+ *       {LOG_DIR ?? "./log"}/local/{device}/{YYYY-MM-DD}/
+ *     - 文件名：{YYYY-MM-DD_HHMMSS}-{channel}.log，与会话日志
+ *       {YYYY-MM-DD_HHMMSSsss}-{session}.log 同目录并存，靠后缀区分来源，
+ *       按文件名时间戳自然混排成同一条设备时间线
  *     - 启用条件与业务日志同口径：LOG_SAVE 为 "1"/"true"
  *     - 单文件写满 LOG_MAX_SIZE_MB（默认 10MB）后整块滚动到 _001/_002…，
  *       不把一个调用块拆到两个文件里
@@ -30,7 +33,7 @@
  */
 
 import { appendFileSync, existsSync, mkdirSync, statSync } from "fs";
-import { join } from "path";
+import { join, resolve } from "path";
 
 import { logger } from "../../shared/logger.js";
 import { formatPartSuffix, LogRotator } from "../../shared/log-rotation.js";
@@ -48,6 +51,8 @@ import { sanitizeLine } from "../../utils/terminal-sanitizer.js";
  * @brief 一次性命令日志的块内容
  */
 export interface OneShotLogEntry {
+  /** 目标设备名（决定日志子目录，如 `board-lubancat`） */
+  device: string;
   /** 完整命令行（含可执行文件名，如 `adb -s xxx shell ls`） */
   command: string;
   /** 返回给调用方的完整结果文本（空串落盘为 `(no output)`） */
@@ -67,18 +72,62 @@ interface ChannelState {
   seq: number;
 }
 
-// ── 通道注册表 ──────────────────────────────────────────────
+// ── 通道注册表与路径规则 ────────────────────────────────────
 
-/** 通道名 → 落盘状态；进程生命周期内每通道一个文件 */
+/** `通道@设备目录` → 落盘状态；每设备每通道进程内一个文件 */
 const channels = new Map<string, ChannelState>();
 
-/** 一次性命令日志在 LOG_DIR 下的子目录（与 power_shell_exec 对齐） */
+/** SAVE2FILE_PATH 未启用时，回落目录在 LOG_DIR 下的子目录（与 power_shell_exec 对齐） */
 const CHANNEL_SUB_DIR = "local";
+
+/** 设备目录名最大长度（防异常长串撑爆路径） */
+const DEVICE_DIR_MAX_LEN = 64;
+
+/**
+ * @brief 设备名转安全目录名
+ *
+ * resolveAdbDeviceName() 在「调用方传了未登记标识」和「serialNo 未绑定 config」
+ * 两条分支上会原样返回输入串，其中可能含 Windows 非法文件名字符：
+ *   - 网络 adb 的 serialNo 形如 "192.168.1.1:5555"（含冒号，mkdir 必失败）
+ *   - AI 传入的任意串（可能含 / \ .. 造成路径穿越）
+ * 这里统一替换为下划线并兜底，保证按设备落盘不会因此静默失败。
+ *
+ * @param device 原始设备名
+ * @returns 可安全用作单层目录名的字符串
+ */
+function sanitizeDeviceDirName(device: string): string {
+  const cleaned = device
+    // Windows 非法字符 + 控制字符（\u0000-\u001f）
+    // eslint-disable-next-line no-control-regex
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
+    .trim()
+    // "." / ".." 兜底，避免路径穿越
+    .replace(/^\.+$/, "_");
+  if (cleaned.length === 0) return "adb-unknown";
+  return cleaned.slice(0, DEVICE_DIR_MAX_LEN);
+}
+
+/**
+ * @brief 解析一次性命令日志的根目录（绝对路径）
+ *
+ * 与会话日志（FileLogger）同源：优先 SAVE2FILE_PATH，让同一设备的会话原始
+ * 日志与一次性命令块落在同一目录、共用一条时间线；未启用时回落到
+ * {LOG_DIR}/local，避免「只开 LOG_SAVE」的部署丢掉一次性日志。
+ *
+ * @returns 日志根目录绝对路径
+ */
+function resolveLogRoot(): string {
+  const rawDataRoot = process.env.SAVE2FILE_PATH;
+  if (rawDataRoot && rawDataRoot !== "none") {
+    return resolve(rawDataRoot);
+  }
+  return resolve(process.env.LOG_DIR ?? "./log", CHANNEL_SUB_DIR);
+}
 
 // ── 内部实现 ────────────────────────────────────────────────
 
 /**
- * @brief 懒初始化通道日志文件
+ * @brief 懒初始化「设备 + 通道」的日志文件
  *
  * 对齐 logger.ts ensureInit 的模式：
  *   - 未启用（LOG_SAVE 未置位）时不定格，每次调用重查环境变量，
@@ -86,22 +135,26 @@ const CHANNEL_SUB_DIR = "local";
  *   - 初始化成功（文件定格）后短路返回
  *   - 初始化失败（目录不可写等）仅告警，下次重试
  *
+ * 目录与会话日志同构：{SAVE2FILE_PATH}/{device}/{date}/。
+ * key 用「通道@设备目录」区分，保证同一进程操作多台设备时各自持有独立
+ * 文件与分段记账（否则一个 rotator 记着多个文件的字节数会错乱）。
+ *
  * @param channel 通道名（同时作为文件名后缀与块头标题）
+ * @param device  目标设备名（原始值，内部清洗成目录名）
  * @returns 通道状态；未启用或初始化失败时返回 null
  */
-function ensureChannel(channel: string): ChannelState | null {
-  const cached = channels.get(channel);
+function ensureChannel(channel: string, device: string): ChannelState | null {
+  const deviceDir = sanitizeDeviceDirName(device);
+  const key = `${channel}@${deviceDir}`;
+
+  const cached = channels.get(key);
   if (cached) return cached;
 
   const save = process.env.LOG_SAVE;
   if (save !== "1" && save !== "true") return null;
 
   try {
-    const dir = join(
-      process.env.LOG_DIR ?? "./log",
-      CHANNEL_SUB_DIR,
-      dateDirName()
-    );
+    const dir = join(resolveLogRoot(), deviceDir, dateDirName());
     if (!existsSync(dir)) {
       mkdirSync(dir, { recursive: true });
     }
@@ -122,12 +175,14 @@ function ensureChannel(channel: string): ChannelState | null {
     }
 
     const state: ChannelState = { file, rotator, seq: 0 };
-    channels.set(channel, state);
-    logger.info(`[exec-log] ${channel} file logging enabled: ${file}`);
+    channels.set(key, state);
+    logger.info(
+      `[exec-log] ${channel} (${deviceDir}) file logging enabled: ${file}`
+    );
     return state;
   } catch (err) {
     logger.warn(
-      `[exec-log] failed to init ${channel} log file: ${err instanceof Error ? err.message : String(err)}`
+      `[exec-log] failed to init ${channel} (${deviceDir}) log file: ${err instanceof Error ? err.message : String(err)}`
     );
     return null;
   }
@@ -177,7 +232,7 @@ export function appendOneShotLog(
   channel: string,
   entry: OneShotLogEntry
 ): void {
-  const state = ensureChannel(channel);
+  const state = ensureChannel(channel, entry.device);
   if (!state) return;
 
   const seq = ++state.seq;
