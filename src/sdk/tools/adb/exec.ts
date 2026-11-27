@@ -7,7 +7,7 @@
  * Version    : x.x.x
  * Description: ADB 一次性命令执行与设备扫描 SDK 工具
  *
- *   提供 execAdb 通用函数执行非交互式 ADB 命令，
+ *   提供 execAdbResult 通用函数执行非交互式 ADB 命令，
  *   以及 adb_device_list / adb_exec 两个工具（协议无关，
  *   MCP 注册见 src/mcp/tools.ts）。
  *
@@ -21,6 +21,7 @@ import type { SdkToolConfig } from "../../types.js";
 import { logger } from "../../shared/logger.js";
 import { resolveAdbSerial, resolveDeviceName } from "../../shared/config.js";
 import { resolveAdbDeviceName } from "./device-resolver.js";
+import { appendOneShotLog } from "./exec-log.js";
 
 // ── 通用 ADB 执行函数 ──────────────────────────────────────
 
@@ -95,7 +96,36 @@ function tokenizeCommand(command: string): string[] {
 }
 
 /**
- * @brief 执行一次性 ADB 命令并返回合并后的输出
+ * @brief 一次性 ADB 命令的结构化执行结果
+ */
+export interface AdbExecResult {
+  /** 合并后的输出（stdout + stderr，已 trim） */
+  output: string;
+  /** 退出码；进程级异常（adb 不存在、被信号杀死等）为 null */
+  exitCode: number | null;
+  /** 实际耗时（毫秒） */
+  elapsedMs: number;
+  /** 是否成功（exitCode === 0） */
+  ok: boolean;
+  /** 进程级错误信息（仅 exitCode 为 null 时存在） */
+  error?: string;
+}
+
+/**
+ * @brief 命令行可读化：含空白的参数补双引号，还原真实 argv 边界
+ *
+ * args.join(" ") 会把带空格的参数与相邻 token 混在一起，
+ * 日志里看不出 adb 究竟收到了几个参数。
+ *
+ * @param args 完整 argv（含可执行文件名）
+ * @returns 单行可读命令行
+ */
+function formatArgv(args: string[]): string {
+  return args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
+}
+
+/**
+ * @brief 执行一次性 ADB 命令并返回结构化结果
  *
  * 直接调用 adb 可执行文件，不依赖 PowerShell 或持久化 shell 会话。
  * 适用于 adb devices、adb install、adb push 等一次性操作。
@@ -107,39 +137,54 @@ function tokenizeCommand(command: string): string[] {
  * 使用 spawnSync 而非 execSync：成功时也能拿到 stderr，且以数组形式
  * 传参，避免 args.join(" ") 的 shell 拼接与转义隐患。
  *
+ * 无论成功失败都写一行业务日志（argv / 退出码 / 耗时 / 输出长度），
+ * 失败时额外记录 stderr —— 事后可判断「这条命令是否真跑过、跑了多久」。
+ *
  * @param args     ADB 命令参数数组（不含 "adb" 前缀），如 ["-s", "serialNo", "shell", "ls"]
  * @param timeout  可选的自定义超时（默认 ADB_EXEC_TIMEOUT）
- * @returns 合并后的输出字符串；失败时返回空字符串并记录日志
+ * @returns 结构化结果（输出、退出码、耗时、是否成功）
  * @example
- *   execAdb(["devices"])
- *   execAdb(["-s", "43b1e5fe7b186666", "shell", "getprop ro.product.model"])
+ *   execAdbResult(["devices"])
+ *   execAdbResult(["-s", "43b1e5fe7b186666", "shell", "getprop ro.product.model"])
  */
-export function execAdb(args: string[], timeout?: number): string {
+export function execAdbResult(args: string[], timeout?: number): AdbExecResult {
+  const command = formatArgv(["adb", ...args]);
+  const started = Date.now();
+
   const result = spawnSync("adb", args, {
     encoding: "utf-8",
     timeout: timeout ?? ADB_EXEC_TIMEOUT,
     windowsHide: true,
   });
+  const elapsedMs = Date.now() - started;
 
   const stdout = (result.stdout ?? "").trim();
   const stderr = (result.stderr ?? "").trim();
 
-  if (result.status !== 0) {
-    // 进程级异常（命令不存在、被信号杀死等）：status 为 null
-    const reason =
-      result.status === null
-        ? (result.error?.message ?? "process error (no exit code)")
-        : `exit code ${result.status}`;
-    logger.error(
-      `[adb] execAdb failed: adb ${args.join(" ")} → ${reason}` +
-        (stderr ? `\n[adb] stderr: ${stderr}` : "")
-    );
-    return "";
-  }
-
   // 成功时合并 stdout 与 stderr：adb push/pull/install 的结果摘要
   // 写在 stderr，stdout 可能为空。
-  return [stdout, stderr].filter(Boolean).join("\n").trim();
+  const output = [stdout, stderr].filter(Boolean).join("\n").trim();
+  const exitCode = result.status;
+  const ok = exitCode === 0;
+  const error = result.error?.message;
+
+  if (!ok) {
+    // 进程级异常（命令不存在、被信号杀死等）：status 为 null
+    const reason =
+      exitCode === null
+        ? (error ?? "process error (no exit code)")
+        : `exit code ${exitCode}`;
+    logger.error(
+      `[adb] exec failed: ${command} → ${reason} (${elapsedMs}ms, outLen=${output.length})` +
+        (stderr ? `\n[adb] stderr: ${stderr}` : "")
+    );
+  } else {
+    logger.info(
+      `[adb] exec ok: ${command} (${elapsedMs}ms, outLen=${output.length})`
+    );
+  }
+
+  return { output, exitCode, elapsedMs, ok, error };
 }
 
 // ── 接口 ──
@@ -200,8 +245,10 @@ function parseAdbDevices(raw: string): AdbDeviceInfo[] {
  * @returns 第一台状态为 "device" 的设备 serialNo；无可用设备返回 undefined
  */
 function scanFirstAdbDeviceSerialNo(): string | undefined {
-  const raw = execAdb(["devices"]);
-  const devices = parseAdbDevices(raw);
+  const result = execAdbResult(["devices"]);
+  // 命令失败时输出可能是 stderr 错误文本，不可当作设备列表解析
+  if (!result.ok) return undefined;
+  const devices = parseAdbDevices(result.output);
   const first = devices.find((d) => d.status === "device");
   return first?.serialNo;
 }
@@ -212,8 +259,31 @@ function scanFirstAdbDeviceSerialNo(): string | undefined {
 export async function adbDeviceListHandler() {
   logger.info("[adb_device_list] listing ADB devices");
 
-  const raw = execAdb(["devices"]);
-  const devices = parseAdbDevices(raw);
+  const result = execAdbResult(["devices"]);
+  if (!result.ok) {
+    const reason =
+      result.exitCode === null
+        ? (result.error ?? "process error")
+        : `exit code ${result.exitCode}`;
+    logger.error(
+      `[adb_device_list] failed: ${reason} elapsed=${result.elapsedMs}ms`
+    );
+    return (
+      `adb devices failed (${reason})` +
+      (result.output ? `:\n${result.output}` : ".") +
+      "\n(Check USB connection, enable USB debugging, and ensure adb is in PATH)"
+    );
+  }
+
+  const devices = parseAdbDevices(result.output);
+
+  // 结果落日志：事后可查「当时连了几台、分别什么状态」，排查掉线/未授权
+  logger.info(
+    `[adb_device_list] found=${devices.length}` +
+      (devices.length > 0
+        ? ` [${devices.map((d) => `${d.serialNo}=${d.status}`).join(", ")}]`
+        : "")
+  );
 
   if (devices.length === 0) {
     return (
@@ -251,7 +321,12 @@ export async function adbDeviceListHandler() {
 export const adbExecConfig: SdkToolConfig = {
   description:
     "Execute a one-shot ADB command without a persistent session. " +
-    "Use for adb devices, install, push, or short shell commands.",
+    "Use for adb devices, install, push, or short shell commands. " +
+    "When LOG_SAVE is enabled, every call (command + full result) is appended to " +
+    "{LOG_DIR}/local/{YYYY-MM-DD}/<timestamp>-adb_exec.log — same lifecycle as the business log " +
+    "(created on first call), split into _001/_002/... segments once it exceeds LOG_MAX_SIZE_MB " +
+    "(higher suffix = newer), for offline review. " +
+    "A failing command returns its exit code and stderr instead of '(no output)'.",
   inputSchema: {
     type: "object",
     properties: {
@@ -308,7 +383,7 @@ export async function adbExecHandler(args: {
   }
   cmdArgs.push(...tokenizeCommand(args.command));
 
-  // 确定 finalDeviceName（仅用于日志归档与 deviceName 归位，不影响 execAdb 的 serialNo）
+  // 确定 finalDeviceName（仅用于日志归档与 deviceName 归位，不影响 execAdbResult 的 serialNo）
   // 三分支：显式传参用 args.device；config 绑定用 serialNo；自动发现现场扫一次 adb devices
   let realSerialNo: string;
   if (args.device) {
@@ -331,7 +406,30 @@ export async function adbExecHandler(args: {
     `[adb_exec] command=${args.command} device=${finalDeviceName} preliminary=${deviceName} serialNo=${serialNo ?? "(auto)"} source=${serialSource}`
   );
 
-  const output = execAdb(cmdArgs);
+  const result = execAdbResult(cmdArgs);
 
-  return output || "(no output)";
+  // 一次性命令自带事务块落盘：命令行 + 完整结果 + 退出码/耗时摘要。
+  // 交互式会话有 SAVE2FILE_PATH 的原始字节日志，一次性路径没有会话挂靠点，
+  // 输出过了终端就丢，故在此单独落一份（与 power_shell_exec 同款机制）。
+  appendOneShotLog("adb_exec", {
+    command: formatArgv(["adb", ...cmdArgs]),
+    result: result.output,
+    elapsedMs: result.elapsedMs,
+    meta: `device=${finalDeviceName} serialNo=${serialNo ?? "(auto)"}`,
+    summary: `exit=${result.exitCode ?? "null"} outLen=${result.output.length}`,
+  });
+
+  if (!result.ok) {
+    const reason =
+      result.exitCode === null
+        ? (result.error ?? "process error")
+        : `exit code ${result.exitCode}`;
+    logger.error(
+      `[adb_exec] failed: ${reason} elapsed=${result.elapsedMs}ms outLen=${result.output.length} device=${finalDeviceName}`
+    );
+    // 失败必须可与「成功但无输出」区分：带上退出码与 stderr
+    return result.output ? `(${reason})\n${result.output}` : `(${reason})`;
+  }
+
+  return result.output || "(no output)";
 }
