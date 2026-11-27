@@ -12,7 +12,7 @@
  *   无会话状态、可并发、超时强杀整棵进程树——交互式会话模式下
  *   「管道 stdin 发不了 Ctrl+C、命令停不下来只能杀会话」的死结
  *   在此路径上根本不存在。命令与完整结果按调用块落盘（LOG_SAVE 启用，
- *   目录 {LOG_DIR}/local/{YYYY-MM-DD}、生命周期与业务日志一致），每行带
+ *   目录 {LOG_DIR}/local/{YYYY-MM-DD}，跨天自动切到新日期目录），每行带
  *   与业务日志同款 `[YYYY-MM-DD HH:mm:ss]` 时间戳前缀，供客户端事后翻查。
  *   编码：chcp 检测控制台代码页，命令前缀强制 OutputEncoding 为代码页
  *   对应编码（GBK 系统下 936→GBK），Node 端按同代码页解码，内置 cmdlet
@@ -131,17 +131,20 @@ const PS_EXEC_MAX_OUTPUT_CHARS = 1024 * 1024;
 let psExecSeq = 0;
 
 /**
- * @brief exec 落盘日志文件路径（懒初始化，进程生命周期内定格）
+ * @brief exec 落盘日志文件路径（懒初始化，当天内定格，跨天重建）
  *
- * 生命周期与业务日志（logger.ts）完全一致：
+ * 生命周期与业务日志（logger.ts）基本一致，差异在跨天处理：
  *   - 启用条件：LOG_SAVE 为 "1"/"true"（同口径）
  *   - 目录：{LOG_DIR ?? "./log"}/local/{YYYY-MM-DD}（LOG_DIR 配
  *     ./.embedded/log 时即 .embedded/log/local/2026-11-06，与业务日志同一天
  *     的目录分组，只是多一层 local 区分通道）
  *   - 文件名：{fileTimestamp()}.log（如 2026-08-28_074731.log）
- *   - 首次调用时懒创建（避免依赖模块加载时的环境变量时序），
- *     进程存活期间追加同一文件；单文件写满 LOG_MAX_SIZE_MB
- *     （默认 10MB）后自动滚动到 _001、_002… 分段（见 log-rotation.ts）
+ *   - 首次调用时懒创建（避免依赖模块加载时的环境变量时序）；
+ *     单文件写满 LOG_MAX_SIZE_MB（默认 10MB）后自动滚动到
+ *     _001、_002… 分段（见 log-rotation.ts）
+ *   - 跨天重建：一次性命令没有会话边界，进程长期运行跨天后切到新日期目录，
+ *     否则 {YYYY-MM-DD} 目录名会与内容日期不符（交互式会话日志以
+ *     open/close 为边界、一次连接一个文件，不做日期切分）
  *
  * null 表示未启用或尚未初始化成功。
  */
@@ -150,24 +153,38 @@ let execLogFile: string | null = null;
 /** exec 落盘日志的分段记账器（与 execLogFile 同步生命周期） */
 let execLogRotator: LogRotator | null = null;
 
+/** exec 落盘日志的日期目录名（与 execLogFile 同步生命周期，跨天比对用） */
+let execLogDay: string | null = null;
+
 /**
  * @brief 懒初始化 exec 落盘日志文件
  *
  * 对齐 logger.ts ensureInit 的模式：新文件写入统一头部（与业务日志
- * 同款头）。初始化成功（文件定格）后短路返回；未启用（LOG_SAVE 未
+ * 同款头）。当天初始化成功（文件定格）后短路返回；未启用（LOG_SAVE 未
  * 置位）不定格——env 读取零成本，每次调用重查，保证进程内动态启用
  * 也能生效；初始化失败（目录不可写等）仅告警、下次重试，不影响
  * exec 主流程。
+ *
+ * 跨天时丢弃旧状态重建：旧文件由 appendFileSync 即时落盘，没有打开的
+ * 写流需要关闭；块序号一并归零，新文件从 #1 开始。切点发生在写入下一个
+ * 事务块之前，不会把一个调用块劈到两个文件里。
  */
 function ensureExecLogFile(): void {
-  if (execLogFile) return;
+  const today = dateDirName();
+  if (execLogFile && execLogDay === today) return;
+  if (execLogFile) {
+    execLogFile = null;
+    execLogRotator = null;
+    execLogDay = null;
+    psExecSeq = 0;
+  }
 
   const save = process.env.LOG_SAVE;
   if (save !== "1" && save !== "true") return;
 
   try {
     // 通道目录 local 下再按天分目录，与业务日志/会话日志的日期分组对齐
-    const dir = join(process.env.LOG_DIR ?? "./log", "local", dateDirName());
+    const dir = join(process.env.LOG_DIR ?? "./log", "local", today);
     if (!existsSync(dir)) {
       mkdirSync(dir, { recursive: true });
     }
@@ -184,6 +201,7 @@ function ensureExecLogFile(): void {
       appendFileSync(execLogFile, header, "utf8");
       execLogRotator.account(Buffer.byteLength(header, "utf8"));
     }
+    execLogDay = today;
     logger.info(`[power_shell_exec] file logging enabled: ${execLogFile}`);
   } catch (err) {
     logger.warn(
@@ -318,10 +336,11 @@ export const powerShellExecConfig: SdkToolConfig = {
     "State (cd / variables / imported modules) does NOT persist between calls — " +
     "compose it into the command itself (e.g. 'cd C:\\work; npm test'). " +
     "When LOG_SAVE is enabled, every call (command + full result) is appended to " +
-    "{LOG_DIR}/local/{YYYY-MM-DD}/<timestamp>.log — same lifecycle as the business log " +
-    "(created on first call), split into _001/_002/... segments once it exceeds " +
-    "LOG_MAX_SIZE_MB (higher suffix = newer), every line prefixed with " +
-    "the same [YYYY-MM-DD HH:mm:ss] timestamp as the business log — for offline review.",
+    "{LOG_DIR}/local/{YYYY-MM-DD}/<timestamp>.log — one file per day and per process run " +
+    "(created on first call; a new file is opened when the date rolls over), split into " +
+    "_001/_002/... segments once it exceeds LOG_MAX_SIZE_MB (higher suffix = newer), " +
+    "every line prefixed with the same [YYYY-MM-DD HH:mm:ss] timestamp as the business log " +
+    "— for offline review.",
   inputSchema: {
     type: "object",
     properties: {
