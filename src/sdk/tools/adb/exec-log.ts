@@ -65,11 +65,13 @@ export interface OneShotLogEntry {
   summary?: string;
 }
 
-/** 单个通道的落盘状态（文件路径 + 分段记账 + 块序号） */
+/** 单个通道的落盘状态（文件路径 + 分段记账 + 块序号 + 创建日期） */
 interface ChannelState {
   file: string;
   rotator: LogRotator;
   seq: number;
+  /** 创建时的日期目录名（YYYY-MM-DD）；与当天不符即触发跨天重建 */
+  day: string;
 }
 
 // ── 通道注册表与路径规则 ────────────────────────────────────
@@ -139,6 +141,11 @@ function resolveLogRoot(): string {
  * key 用「通道@设备目录」区分，保证同一进程操作多台设备时各自持有独立
  * 文件与分段记账（否则一个 rotator 记着多个文件的字节数会错乱）。
  *
+ * 跨天切换：一次性命令是无会话边界的持续事件流，{YYYY-MM-DD} 目录名承诺
+ * 了日期，长期运行的进程跨天后必须重建到新目录，否则目录名与内容日期不符。
+ * 与之相对，交互式会话（FileLogger）以 open/close 为边界、一次连接一个
+ * 文件，不做日期切分。切点落在两个事务块之间，不会劈开单个调用块。
+ *
  * @param channel 通道名（同时作为文件名后缀与块头标题）
  * @param device  目标设备名（原始值，内部清洗成目录名）
  * @returns 通道状态；未启用或初始化失败时返回 null
@@ -146,15 +153,18 @@ function resolveLogRoot(): string {
 function ensureChannel(channel: string, device: string): ChannelState | null {
   const deviceDir = sanitizeDeviceDirName(device);
   const key = `${channel}@${deviceDir}`;
+  const today = dateDirName();
 
   const cached = channels.get(key);
-  if (cached) return cached;
+  // 同一天命中缓存直接复用；跨天则丢弃旧状态，按新日期目录重建
+  if (cached && cached.day === today) return cached;
+  if (cached) channels.delete(key);
 
   const save = process.env.LOG_SAVE;
   if (save !== "1" && save !== "true") return null;
 
   try {
-    const dir = join(resolveLogRoot(), deviceDir, dateDirName());
+    const dir = join(resolveLogRoot(), deviceDir, today);
     if (!existsSync(dir)) {
       mkdirSync(dir, { recursive: true });
     }
@@ -174,7 +184,7 @@ function ensureChannel(channel: string, device: string): ChannelState | null {
       rotator.account(Buffer.byteLength(header, "utf8"));
     }
 
-    const state: ChannelState = { file, rotator, seq: 0 };
+    const state: ChannelState = { file, rotator, seq: 0, day: today };
     channels.set(key, state);
     logger.info(
       `[exec-log] ${channel} (${deviceDir}) file logging enabled: ${file}`
