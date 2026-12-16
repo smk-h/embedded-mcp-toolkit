@@ -366,10 +366,11 @@ cloudflaredCmd.action(() => {
  * @brief 远程 MCP 桥接配置命令
  * @details 与 sshd-config 对偶：从本机 SSH 登录远程 Linux 服务器，交互式地在远端
  *          配置 claude/zcode/opencode/dsh/codebuddy 的 MCP 桥接 server（ssh 转发到本机的
- *          remote-start-mcp.bat）。覆盖八类落点——Claude 全局/项目、CodeBuddy 全局/项目、
- *          ZCode 项目、DSH 项目、opencode 全局/项目；各落点路径与 server 形态的权威定义
- *          见 src/cli/commands/remote-mcp-config/targets.ts 的 CLIENTS 数据表。配置前先读取展示
- *          状态，支持配置/查看/删除。所有文件操作通过 SFTP 完成，远端无需预装 node。
+ *          remote-start-mcp.bat）。覆盖九类落点——Claude 全局/项目、CodeBuddy 全局/项目、
+ *          ZCode 项目、DSH 全局（~/.dsh/mcp-manager.json，dsh-smkit 管理）/项目、
+ *          opencode 全局/项目；各落点路径与 server 形态的权威定义见
+ *          src/cli/commands/remote-mcp-config/targets.ts 的 CLIENTS 数据表。配置前先读取
+ *          展示状态，支持配置/查看/删除。所有文件操作通过 SFTP 完成，远端无需预装 node。
  *
  * @par 子命令类型 顶层内联命令 —— 通过 `.action()` 在同一进程内执行回调。
  *
@@ -396,7 +397,8 @@ program
  *          `cmd /c <remote-start-mcp.bat 绝对路径>`——bat 锚定 cwd 并持有全部
  *          环境变量（env 单一事实来源），生成的配置不含 env 块。运行时自动探测
  *          bat 绝对路径（包根 / exe 目录 / cwd 三候选，未命中可手输），覆盖
- *          八类落点（与 remote-mcp-config 共用 targets.ts 的 CLIENTS 数据表），
+ *          九类落点（与 remote-mcp-config 共用 targets.ts 的 CLIENTS 数据表；
+ *          DSH 全局为 ~/.dsh/mcp-manager.json，直接以 bat 路径作为 command），
  *          支持配置/查看/删除。所有文件操作为本机 fs 直写，带 .bak 备份与回滚。
  *
  * @par 子命令类型 顶层内联命令 —— 通过 `.action()` 在同一进程内执行回调。

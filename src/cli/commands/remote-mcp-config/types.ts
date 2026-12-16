@@ -122,6 +122,22 @@ export interface ServerSlot {
 }
 
 /**
+ * @brief DSH 全局（dsh-smkit 插件管理）写入槽
+ * @details DSH 全局 MCP 配置由 dsh-smkit 插件维护在 ~/.dsh/mcp-manager.json 的
+ *          `servers` 数组里（条目形态 { id, name, type, command, args, env }，
+ *          name 同时是工具前缀 mcp__<name>__*）。本槽封装数组条目的固定字段与
+ *          render / matches。
+ * @param serverName 全局条目 name（工具前缀，固定 embedded-mcp-toolkit）
+ * @param render     渲染 servers 数组条目；id 可传已有条目的 id 以保留，缺省生成新 id
+ * @param matches    判断现有条目是否与启动定义一致（type/command/args）
+ */
+export interface DshManagerSlot {
+  serverName: string;
+  render(bridge: BridgeServer, id?: string): Record<string, unknown>;
+  matches(existing: Record<string, unknown>, bridge: BridgeServer): boolean;
+}
+
+/**
  * @brief 使能数组槽（仅 Claude 项目的 settings.local.json 使用）
  * @param path  使能数组的 JSON 路径（如 ["enabledMcpjsonServers"]）
  * @param value 数组中追加/移除的值（"embedded-board"）
@@ -157,8 +173,23 @@ export interface EnableTargetFile {
   enable: EnableSlot;
 }
 
-/** @brief 一个落点文件：server 型或 enable 型，二者必有其一且只有其一 */
-export type TargetFile = ServerTargetFile | EnableTargetFile;
+/**
+ * @brief DSH 全局落点（dsh-smkit 管理）：在 ~/.dsh/mcp-manager.json 的 servers
+ *        数组里增删条目（其余顶层字段与其它 server 条目原样保留）
+ * @param remotePath 绝对路径（targets.ts 数据表中为含 ~ 的模板）
+ * @param label      用户可见的落点描述（如 "DSH 全局（~/.dsh/mcp-manager.json）"）
+ * @param slot       DSH 全局写入槽
+ */
+export interface DshManagerTargetFile {
+  kind: "dsh-manager";
+  remotePath: string;
+  label: string;
+  slot: DshManagerSlot;
+}
+
+/** @brief 一个落点文件：server 型、enable 型或 DSH 全局管理型，三者必有其一且只有其一 */
+export type TargetFile =
+  ServerTargetFile | EnableTargetFile | DshManagerTargetFile;
 
 /**
  * @brief 一个配置目标（对应一次用户选择的 client + scope/路径）

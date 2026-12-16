@@ -5,23 +5,25 @@
  * Author     : sumu
  * Date       : 2026/09/25
  * Version    : x.x.x
- * Description: 往哪写 —— 五类客户端 × 八类落点的唯一权威数据表
+ * Description: 往哪写 —— 五类客户端 × 九类落点的唯一权威数据表
  *
  * 每个客户端是一份**纯数据**（无控制流）：支持哪些范围、每个范围写哪几个文件、
  * server 什么形态、菜单文案是什么，一屏可查。新增客户端 = 在 CLIENTS 加一项数据；
  * 新增 server 形态 = 在下方形态工厂加一个函数；读改写通用逻辑（file-ops.ts）零改动。
  *
- * 八类落点（固定 server key 名 "embedded-board"）：
+ * 九类落点（固定 server key 名 "embedded-board"）：
  *   - Claude 全局   ：~/.claude.json 顶层 mcpServers（裸 { command, args }）
  *   - Claude 项目   ：{proj}/.mcp.json（mcpServers）
  *                    + {proj}/.claude/settings.local.json（enabledMcpjsonServers 使能数组）
  *   - CodeBuddy 全局：~/.codebuddy/mcp.json（mcpServers，含 type:"stdio"）
  *   - CodeBuddy 项目：{proj}/.mcp.json（与 Claude 项目级同文件、同形态，均不写 type）
  *   - ZCode 项目    ：{proj}/.zcode/config.json（mcp.servers，含 type/enabled）
+ *   - DSH 全局      ：~/.dsh/mcp-manager.json（dsh-smkit 插件管理的全局状态，
+ *                    servers 数组条目，name 为 embedded-mcp-toolkit）
  *   - DSH 项目      ：{proj}/.dsh/dshmm/mcp.json（mcpServers，含 type 与空 cwd）
  *   - opencode 全局 ：~/.config/opencode/opencode.json（mcp，command 为数组）
  *   - opencode 项目 ：{proj}/.opencode/opencode.json（mcp，command 为数组）
- *   （ZCode / DSH 全局本期不做，对应范围键缺省即不支持）
+ *   （ZCode 全局本期不做，对应范围键缺省即不支持）
  *
  * 路径模板约定：`~` 开头 = 家目录相对（resolveTargets 经 ResolveCtx.getHome 展开）；
  * `{proj}` 开头 = 项目根相对（经 ResolveCtx.askProjectPath 展开，用户取消则整体取消）。
@@ -31,6 +33,7 @@
 
 import {
   SERVER_KEY,
+  type DshManagerTargetFile,
   type EnableTargetFile,
   type McpClient,
   type ResolveCtx,
@@ -39,6 +42,7 @@ import {
   type ServerTargetFile,
   type TargetFile,
 } from "./types.js";
+import { dshManagerSlot } from "./dsh-manager.js";
 
 // ============================================================
 // 客户端落点数据表
@@ -118,6 +122,13 @@ export const CLIENTS: Record<McpClient, ClientSpec> = {
 
   dsh: {
     label: "DSH (DeepSeek Harness)",
+    globalScopeLabel: "全局（~/.dsh/mcp-manager.json，所有项目可用）",
+    global: [
+      dshManagerFile(
+        "~/.dsh/mcp-manager.json",
+        "DSH 全局（~/.dsh/mcp-manager.json）"
+      ),
+    ],
     project: [
       serverFile(
         "{proj}/.dsh/dshmm/mcp.json",
@@ -144,7 +155,7 @@ export const CLIENTS: Record<McpClient, ClientSpec> = {
     ],
     project: [
       // 与 Claude 项目级共用同一个 <proj>/.mcp.json、同一个 server key，故形态必须
-      // 与 Claude 项目级逐字段一致（见文件头八类落点清单：均不写 type）。
+      // 与 Claude 项目级逐字段一致（见文件头九类落点清单：均不写 type）。
       serverFile(
         "{proj}/.mcp.json",
         "CodeBuddy 项目（.mcp.json，与 Claude 共用）",
@@ -334,6 +345,19 @@ function enableFile(
     remotePath,
     label,
     enable: { path, value: SERVER_KEY },
+  };
+}
+
+/** @brief DSH 全局落点（dsh-smkit 管理）：mcp-manager.json 的 servers 数组条目 */
+function dshManagerFile(
+  remotePath: string,
+  label: string
+): DshManagerTargetFile {
+  return {
+    kind: "dsh-manager",
+    remotePath,
+    label,
+    slot: dshManagerSlot(),
   };
 }
 

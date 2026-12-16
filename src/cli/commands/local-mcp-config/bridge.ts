@@ -8,10 +8,13 @@
  * Description: 写什么 —— 本地启动定义构造与 remote-start-mcp.bat 探测
  *
  * 与 remote-mcp-config 的 bridge.ts（ssh 桥接）对偶：
- *   - buildLocalBridge  构造本地启动定义 `cmd /c <bat 绝对路径>`；
+ *   - buildLocalBridge    构造本地启动定义 `cmd /c <bat 绝对路径>`；
  *     bat 自身锚定 cwd 并持有全部环境变量，是 env 的单一事实来源，
  *     因此生成的客户端配置不含 env 块（改 env 只改 bat 一处）。
- *   - detectBatCandidates 按"运行入口 → 包根 / exe 目录 / cwd"三个候选
+ *   - buildLocalDshBridge  构造 DSH 全局（dsh-smkit 管理的 mcp-manager.json）
+ *     落点的启动定义：全局 server 条目可直接以 bat 为 command 启动，不套
+ *     cmd /c，与 dsh 设置页写出的形态一致（command=<bat>、args=[]）。
+ *   - detectBatCandidates  按"运行入口 → 包根 / exe 目录 / cwd"三个候选
  *     探测 remote-start-mcp.bat 的绝对路径（存在性过滤 + 去重）。
  * ======================================================
  */
@@ -34,6 +37,18 @@ const BAT_NAME = "remote-start-mcp.bat";
  */
 export function buildLocalBridge(batPath: string): BridgeServer {
   return { command: "cmd", args: ["/c", batPath] };
+}
+
+/**
+ * @brief 构造 DSH 全局（mcp-manager.json）落点的本地启动定义
+ * @details DSH 全局 server 条目可直接以 bat 路径作为 command 启动
+ *          （不必套一层 cmd /c），与 dsh 设置页写出的形态一致：
+ *          command 为 bat 绝对路径、args 为空数组。
+ * @param batPath remote-start-mcp.bat 的绝对路径（正反斜杠均可）
+ * @returns DSH 全局 server 条目使用的本地启动定义
+ */
+export function buildLocalDshBridge(batPath: string): BridgeServer {
+  return { command: batPath, args: [] };
 }
 
 /**

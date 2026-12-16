@@ -294,7 +294,9 @@ export async function doConfigure(
 
   // 回显最终关键字段
   log.info("写入的桥接定义");
-  const firstServer = target.files.find((file) => file.kind === "server");
+  const firstServer = target.files.find(
+    (file) => file.kind === "server" || file.kind === "dsh-manager"
+  );
   if (firstServer) {
     logDetail(`    ${JSON.stringify(firstServer.slot.render(bridge))}`);
   }

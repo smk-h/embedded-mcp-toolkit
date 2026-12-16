@@ -5,7 +5,7 @@
  *
  * 三段式结构：
  *   一、bridge 形态与 bat 探测边界（临时目录, 自清理）
- *      - cmd /c <bat 绝对路径> 形态
+ *      - cmd /c <bat 绝对路径> 形态与 DSH 直启 bat 形态
  *      - detectBatCandidates 三候选（bin 上溯 / exe 同目录 / cwd）的存在性
  *        过滤、去重与无命中空数组
  *   二、本地 file-ops 语义（临时目录, 自清理）
@@ -13,13 +13,15 @@
  *      - server 型写入总是重写（幂等内容）；enable 型去重
  *      - .bak 规则：原文件不存在不产生；已存在时首次写入产生
  *      - 落点父目录自动创建；同容器其它 server key 保留
+ *      - DSH 全局（~/.dsh/mcp-manager.json）：保留既有条目 id/其它 server/顶层字段
  *      - 删除与重复删除幂等
  *   三、全 agent 沙箱生成实测（沙箱保留, 供人工核对）
  *      - 运行前删除一次沙箱, 运行后保留：.embedded/tmp/lv-agent-test/
  *      - resolveTargets(本机 ResolveCtx) → commitTargetFile → 读回校验
- *      - 覆盖 5 客户端 × 8 落点：Claude 全局/项目(双文件+预置保留)、
+ *      - 覆盖 5 客户端 × 9 落点：Claude 全局/项目(双文件+预置保留)、
  *        CodeBuddy 全局/项目(共用 .mcp.json 的 consistent 语义)、
- *        ZCode(嵌套容器)、DSH(type/cwd)、opencode(数组形态/$schema 补齐)
+ *        ZCode(嵌套容器)、DSH 全局(mcp-manager.json)/项目(type/cwd)、
+ *        opencode(数组形态/$schema 补齐)
  *
  * 全部断言通过输出 ALL PASS 并退出码 0，否则列出失败项。
  * 运行：node test/cli/local-mcp-config.mjs（需先 npm run build）
@@ -30,7 +32,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
 import { fileURLToPath } from "url";
-import { buildLocalBridge, detectBatCandidates } from "../../out/cli/commands/local-mcp-config/bridge.js";
+import {
+  buildLocalBridge,
+  buildLocalDshBridge,
+  detectBatCandidates,
+} from "../../out/cli/commands/local-mcp-config/bridge.js";
 import {
   commitTargetFile,
   readTargetStatus,
@@ -58,6 +64,11 @@ const bridge = buildLocalBridge(BAT);
     JSON.stringify(bridge) ===
       JSON.stringify({ command: "cmd", args: ["/c", BAT] }),
     `bridge 形态 = cmd /c <bat 绝对路径>: ${JSON.stringify(bridge)}`
+  );
+  assert(
+    JSON.stringify(buildLocalDshBridge(BAT)) ===
+      JSON.stringify({ command: BAT, args: [] }),
+    "DSH 本地启动定义 = 直接执行 bat（command=bat, args=[]）"
   );
 
   // 临时布局: <root>/remote-start-mcp.bat + <root>/bin/entry.js（bin wrapper 形态）
@@ -191,6 +202,154 @@ const bridge = buildLocalBridge(BAT);
   rmSync(proj2, { recursive: true, force: true });
 }
 
+// DSH 全局落点（~/.dsh/mcp-manager.json，dsh-smkit 管理）：写入、状态、删除与保留字段
+{
+  const dshDir = join(tmpdir(), `lmc-dsh-${Date.now()}`);
+  mkdirSync(dshDir, { recursive: true });
+  const statePath = join(dshDir, "mcp-manager.json");
+  const dshFile = { ...CLIENTS.dsh.global[0], remotePath: statePath };
+  const dshBridge = buildLocalDshBridge(BAT);
+  // 预置与用户当前文件同形的状态（含其它 server、其它顶层字段与同名条目）
+  writeFileSync(
+    statePath,
+    JSON.stringify(
+      {
+        servers: [
+          {
+            id: "other1234567",
+            name: "other-server",
+            type: "stdio",
+            command: "node",
+            args: ["x.js"],
+            env: {},
+          },
+          {
+            id: "0KRWlfnymFA",
+            name: "embedded-mcp-toolkit",
+            type: "stdio",
+            command: BAT,
+            args: [],
+            env: {},
+          },
+        ],
+        workspaceTokens: { k: { oauth: { issuer: "x" } } },
+        onDemandToolInjection: true,
+        debugPageEnabled: false,
+        autoReconnect: true,
+      },
+      null,
+      2
+    ) + "\n"
+  );
+
+  let st = await readTargetStatus(dshFile, dshBridge);
+  assert(
+    st.status === "consistent",
+    `DSH 全局已有同形条目状态 consistent: ${st.detail}`
+  );
+  st = await readTargetStatus(dshFile, bridge);
+  assert(
+    st.status === "inconsistent",
+    "DSH 全局传 cmd /c 启动定义时判定不一致"
+  );
+
+  assert(
+    (await commitTargetFile(dshFile, { present: true, bridge: dshBridge })) ===
+      true,
+    "DSH 全局写入返回 true"
+  );
+  const afterWrite = JSON.parse(readFileSync(statePath, "utf-8"));
+  assert(
+    Array.isArray(afterWrite.servers) && afterWrite.servers.length === 2,
+    "DSH 全局写入不产生重复条目"
+  );
+  const mine = afterWrite.servers.find(
+    (s) => s.name === "embedded-mcp-toolkit"
+  );
+  assert(mine?.id === "0KRWlfnymFA", "DSH 全局覆盖更新保留原条目 id");
+  assert(
+    JSON.stringify({
+      name: mine?.name,
+      type: mine?.type,
+      command: mine?.command,
+      args: mine?.args,
+      env: mine?.env,
+    }) ===
+      JSON.stringify({
+        name: "embedded-mcp-toolkit",
+        type: "stdio",
+        command: BAT,
+        args: [],
+        env: {},
+      }),
+    "DSH 全局条目形态正确（command=bat 直写）"
+  );
+  assert(
+    afterWrite.servers[0]?.name === "other-server",
+    "DSH 全局写入保留其它 server 条目"
+  );
+  assert(
+    JSON.stringify(afterWrite.workspaceTokens) ===
+      JSON.stringify({ k: { oauth: { issuer: "x" } } }) &&
+      afterWrite.onDemandToolInjection === true &&
+      afterWrite.debugPageEnabled === false &&
+      afterWrite.autoReconnect === true,
+    "DSH 全局写入保留顶层其它字段"
+  );
+  assert(existsSync(statePath + ".bak"), "DSH 全局写入产生 .bak 备份");
+
+  // 新文件：默认状态 + 新条目生成非空 id
+  const newDir = join(tmpdir(), `lmc-dsh-new-${Date.now()}`);
+  mkdirSync(newDir, { recursive: true });
+  const newFile = {
+    ...CLIENTS.dsh.global[0],
+    remotePath: join(newDir, "mcp-manager.json"),
+  };
+  st = await readTargetStatus(newFile, dshBridge);
+  assert(st.status === "absent", "DSH 全局无文件时状态 absent");
+  await commitTargetFile(newFile, { present: true, bridge: dshBridge });
+  const created = JSON.parse(readFileSync(newFile.remotePath, "utf-8"));
+  assert(
+    Array.isArray(created.servers) && created.servers.length === 1,
+    "DSH 全局新文件创建 servers 数组"
+  );
+  assert(
+    created.servers[0]?.name === "embedded-mcp-toolkit" &&
+      created.servers[0]?.type === "stdio" &&
+      created.servers[0]?.command === BAT &&
+      JSON.stringify(created.servers[0]?.args) === "[]" &&
+      typeof created.servers[0]?.id === "string" &&
+      created.servers[0].id.length > 0,
+    "DSH 全局新条目形态正确（带非空 id）"
+  );
+  assert(
+    JSON.stringify(created.workspaceTokens) === "{}" &&
+      created.onDemandToolInjection === false &&
+      created.debugPageEnabled === false,
+    "DSH 全局新文件带插件默认顶层字段"
+  );
+
+  // 删除：仅移同名条目，保留其它条目与顶层字段
+  assert(
+    (await commitTargetFile(dshFile, { present: false })) === true,
+    "DSH 全局删除返回 true"
+  );
+  const afterDel = JSON.parse(readFileSync(statePath, "utf-8"));
+  assert(
+    Array.isArray(afterDel.servers) &&
+      afterDel.servers.length === 1 &&
+      afterDel.servers[0]?.name === "other-server" &&
+      afterDel.autoReconnect === true,
+    "DSH 全局删除仅移除同名条目并保留其它条目与字段"
+  );
+  assert(
+    (await commitTargetFile(dshFile, { present: false })) === false,
+    "DSH 全局重复删除返回 false"
+  );
+  rmSync(dshDir, { recursive: true, force: true });
+  rmSync(newDir, { recursive: true, force: true });
+}
+
 // ============================================================
 // 三、全 agent 沙箱生成实测（沙箱保留, 供人工核对）
 // ============================================================
@@ -223,6 +382,33 @@ const bridge = buildLocalBridge(BAT);
     ) + "\n"
   );
 
+  // 预置 DSH 全局状态（验证既有 server 与顶层字段保留）
+  const dshStateAbs = resolve(HOME, ".dsh", "mcp-manager.json");
+  mkdirSync(dirname(dshStateAbs), { recursive: true });
+  writeFileSync(
+    dshStateAbs,
+    JSON.stringify(
+      {
+        servers: [
+          {
+            id: "other1234567",
+            name: "other-server",
+            type: "stdio",
+            command: "node",
+            args: ["x.js"],
+            env: {},
+          },
+        ],
+        workspaceTokens: {},
+        onDemandToolInjection: false,
+        debugPageEnabled: false,
+        autoReconnect: true,
+      },
+      null,
+      2
+    ) + "\n"
+  );
+
   /** 一个落点的完整生成+校验 */
   async function generate(clientId, scope, expects, preStatus = "absent") {
     const tag = `${clientId}/${scope}`;
@@ -231,14 +417,17 @@ const bridge = buildLocalBridge(BAT);
       assert(false, `${tag} 落点解析失败（resolveTargets 返回空）`);
       return;
     }
+    // DSH 全局落点使用 bat 直启定义（与 local-mcp-config 命令一致）
+    const bridgeFor =
+      files[0].kind === "dsh-manager" ? buildLocalDshBridge(BAT) : bridge;
     for (const file of files) {
-      const status = await readTargetStatus(file, bridge);
+      const status = await readTargetStatus(file, bridgeFor);
       assert(
         status.status === preStatus,
         `${tag} 写入前状态=${preStatus} [${file.label}]`,
         status.detail
       );
-      await commitTargetFile(file, { present: true, bridge });
+      await commitTargetFile(file, { present: true, bridge: bridgeFor });
     }
     for (const exp of expects) {
       const abs = resolve(exp.file.replace("{HOME}", HOME).replace("{PROJ}", PROJ));
@@ -337,6 +526,33 @@ const bridge = buildLocalBridge(BAT);
       ],
     },
   ]);
+
+  // DSH 全局（~/.dsh/mcp-manager.json，dsh-smkit 管理）
+  await generate("dsh", "global", [
+    {
+      file: "{HOME}/.dsh/mcp-manager.json",
+      asserts: [
+        [["servers", 1, "name"], "embedded-mcp-toolkit"],
+        [["servers", 1, "type"], "stdio"],
+        [["servers", 1, "command"], BAT],
+        [["servers", 1, "args"], []],
+        [["servers", 1, "env"], {}],
+      ],
+      preserve: [
+        [["servers", 0, "name"], "other-server"],
+        [["workspaceTokens"], {}],
+        [["onDemandToolInjection"], false],
+        [["debugPageEnabled"], false],
+        [["autoReconnect"], true],
+      ],
+    },
+  ]);
+  const dshGenerated = JSON.parse(readFileSync(dshStateAbs, "utf-8"));
+  assert(
+    typeof dshGenerated.servers[1]?.id === "string" &&
+      dshGenerated.servers[1].id.length > 0,
+    "DSH 全局生成条目带非空 id"
+  );
 
   // DSH 项目
   await generate("dsh", "project", [

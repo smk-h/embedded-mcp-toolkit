@@ -217,11 +217,11 @@ CNB 等临时容器环境每次重建都会生成新密钥对，新公钥经菜�
 
 ## 四、 第二步：用 `remote-mcp-config` 写桥接配置
 
-`remote-mcp-config` 负责把「桥接配置」写到 Linux 端正确的位置：它登录 Linux、通过 SFTP 读写几个 JSON 文件，自动把 `embedded-board` 这个 MCP 桥接 server 写入 Claude 全局 / Claude 项目 / CodeBuddy 全局 / CodeBuddy 项目 / ZCode 项目 / DSH 项目 / opencode 全局 / opencode 项目。
+`remote-mcp-config` 负责把「桥接配置」写到 Linux 端正确的位置：它登录 Linux、通过 SFTP 读写几个 JSON 配置文件，自动把 `embedded-board` 这个 MCP 桥接 server 写入 Claude 全局 / Claude 项目 / CodeBuddy 全局 / CodeBuddy 项目 / ZCode 项目 / DSH 全局 / DSH 项目 / opencode 全局 / opencode 项目。
 
-### 1. 命令能做什么（八类落点）
+### 1. 命令能做什么（九类落点）
 
-`remote-mcp-config` 把 MCP 桥接 server（固定 key 名 `embedded-board`）写入 Linux 端的八类落点之一。**它的本质是「Windows 通过 SSH/SFTP 登录 Linux，读写 Linux 上几个 JSON 文件」**。Linux 端不需要安装 node、不需要本工具包、不需要设备配置——MCP 本体始终由 Windows 的 `remote-start-mcp.bat` 启动。
+`remote-mcp-config` 把 MCP 桥接 server（固定 key 名 `embedded-board`）写入 Linux 端的九类落点之一。**它的本质是「Windows 通过 SSH/SFTP 登录 Linux，读写 Linux 上几个配置文件」**。Linux 端不需要安装 node、不需要本工具包、不需要设备配置——MCP 本体始终由 Windows 的 `remote-start-mcp.bat` 启动。
 
 #### 1.1 Claude 全局
 
@@ -262,11 +262,16 @@ CodeBuddy 支持全局与项目两级落点：
 - 写入位置：`mcp.servers.embedded-board`（额外带 `type: "stdio"` / `enabled: true`）
 - 效果：指定 ZCode 项目可用该桥接（ZCode 全局本期不做）
 
-#### 1.5 DSH 项目
+#### 1.5 DSH
 
-- 写入文件：`<项目路径>/.dsh/dshmm/mcp.json`
-- 写入位置：`mcpServers.embedded-board`（额外带 `type: "stdio"`，并按约定带一个置空的 `cwd`；不含 `enabled`）
-- 效果：指定 DSH（DeepSeek Harness）项目可用该桥接（DSH 全局本期不做）
+DSH 支持全局与项目两级落点：
+
+- **全局**：写入文件 `~/.dsh/mcp-manager.json`（dsh-smkit 插件管理的全局状态文件）
+  - 写入位置：`servers` 数组中的条目（`name: embedded-mcp-toolkit`、`type: stdio`、`command` / `args` / `env: {}`）；已有同 name 条目时原位覆盖并保留其 `id`，其余顶层字段与其它 server 条目原样保留
+  - 效果：所有 DSH 会话可用该桥接
+- **项目**：写入文件 `<项目路径>/.dsh/dshmm/mcp.json`
+  - 写入位置：`mcpServers.embedded-board`（额外带 `type: "stdio"`，并按约定带一个置空的 `cwd`；不含 `enabled`）
+  - 效果：指定 DSH（DeepSeek Harness）项目可用该桥接
 
 #### 1.6 opencode
 
@@ -297,9 +302,9 @@ opencode 支持全局与项目两级落点：
 }
 ```
 
-含义：Linux 端用专用密钥 `~/.ssh/id_mcp_server` 免密反向登录 Windows 的 `<win_user>@<win_ip>`，执行 `remote-start-mcp.bat` 拉起 Windows 上的 MCP 服务。ZCode / DSH 落点与 **CodeBuddy 全局**额外带 `type: "stdio"`（ZCode 另带 `enabled: true`；CodeBuddy 与 DSH 不带 `enabled`）；**CodeBuddy 项目级与 Claude 项目级同形，不写 `type`**（两者共用同一文件）；opencode 落点把 `command`+`args` 合并为 `command` 数组，额外带 `type: "local"` / `enabled: true` / `timeout: 600000`。
+含义：Linux 端用专用密钥 `~/.ssh/id_mcp_server` 免密反向登录 Windows 的 `<win_user>@<win_ip>`，执行 `remote-start-mcp.bat` 拉起 Windows 上的 MCP 服务。ZCode / DSH 项目落点与 **CodeBuddy 全局**额外带 `type: "stdio"`（ZCode 另带 `enabled: true`；CodeBuddy 与 DSH 不带 `enabled`）；DSH 全局落点写在 `~/.dsh/mcp-manager.json` 的 `servers` 数组条目中，`command`/`args` 与上例相同并带空的 `env: {}`；**CodeBuddy 项目级与 Claude 项目级同形，不写 `type`**（两者共用同一文件）；opencode 落点把 `command`+`args` 合并为 `command` 数组，额外带 `type: "local"` / `enabled: true` / `timeout: 600000`。
 
-`-o ServerAliveInterval=60 -o ServerAliveCountMax=3` 是 ssh 客户端自身的保活选项，与写在哪类客户端（Claude Code / ZCode / opencode / CodeBuddy / dsh）无关，因此八个落点都用同一份参数：
+`-o ServerAliveInterval=60 -o ServerAliveCountMax=3` 是 ssh 客户端自身的保活选项，与写在哪类客户端（Claude Code / ZCode / opencode / CodeBuddy / dsh）无关，因此九个落点都用同一份参数：
 
 - **断得更少**：每 60 秒一个保活包，让中间的 NAT / 防火墙 / 隧道设备一直看到流量，空闲映射不被回收——这是"长时间不用就断"的主因（绝大多数设备的空闲回收阈值在分钟级，60 秒已足够把连接焐住，又不必每分钟打扰链路）；
 - **发现得更快**：链路真断（黑洞、隧道死掉）时，本地 ssh 得先自己察觉才会退出。不加保活，完全空闲时 Linux 的 TCP keepalive 默认要 2 小时才动手，有数据要写也要等重传耗尽（约 15 分钟），这段时间表现为"工具调用挂住"；加上后最迟 180 秒（3 × 60s）内 ssh 主动退出，客户端的掉线检测与自动重连才有即时、可靠的触发点。

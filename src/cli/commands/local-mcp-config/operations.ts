@@ -9,13 +9,16 @@
  *
  * 与 remote-mcp-config/operations.ts 同构（交互骨架与文案风格保持一致），
  * 差异只在三处：
- *   - bridge = cmd /c <bat 绝对路径>（本地启动定义，bat 持有全部 env）
+ *   - bridge = cmd /c <bat 绝对路径>（本地启动定义，bat 持有全部 env；
+ *     DSH 全局落点直写 bat 路径作为 command）
  *   - ResolveCtx 来源：getHome = os.homedir()（本机家目录，展开全局落点的 ~），
  *     askProjectPath = 本机项目目录交互输入（要求目录已存在）
  *   - 文件读写走本目录 file-ops.ts（本地 fs 版），不经 SFTP
  *
- * 落点数据表直接复用 remote-mcp-config/targets.ts 的 CLIENTS（八类落点的
- * 路径与 server 形态两端完全一致），ResolveCtx 驱动的 resolveTargets 天然通用。
+ * 落点数据表直接复用 remote-mcp-config/targets.ts 的 CLIENTS（九类落点的
+ * 路径与 server 形态两端完全一致；DSH 全局为 ~/.dsh/mcp-manager.json 的
+ * servers 条目，本地直写 bat 路径作为 command），ResolveCtx 驱动的
+ * resolveTargets 天然通用。
  * ======================================================
  */
 
@@ -34,7 +37,7 @@ import {
   type TargetFile,
 } from "./types.js";
 import { commitTargetFile, readTargetStatus } from "./file-ops.js";
-import { buildLocalBridge } from "./bridge.js";
+import { buildLocalBridge, buildLocalDshBridge } from "./bridge.js";
 import {
   CLIENTS,
   CLIENT_ENTRIES,
@@ -228,23 +231,36 @@ async function commitAndReport(
 // 三个菜单动作
 // ============================================================
 
+/** @brief 目标落点是否含 DSH 全局管理落点（需用直启 bat 的本地启动定义） */
+function isDshManagerTarget(target: Target): boolean {
+  return target.files.some((file) => file.kind === "dsh-manager");
+}
+
 /**
  * @brief 配置本地 MCP（主菜单 1）
- * @details 展示 bat 路径 → 路由落点 → 展示状态 → 确认 → 写入 → 回显。
+ * @details 路由落点 → 展示 bat 路径与启动方式 → 展示状态 → 确认 → 写入 → 回显。
  * @param batPath remote-start-mcp.bat 绝对路径（run.ts 启动时已探测）
  */
 export async function doConfigure(batPath: string): Promise<void> {
   log.info("配置本地 MCP ...");
 
-  logDetail(`    bat 路径: ${batPath}`);
-  logDetail("    启动方式: cmd /c <bat>（cwd 与环境变量由 bat 统一持有）");
-
   // 路由落点
   const target = await askTarget();
   if (!target) return;
 
-  // 本次本地启动定义（与落点无关，构造一次供状态比对、写入与回显共用）
-  const bridge = buildLocalBridge(batPath);
+  // 本次本地启动定义（供状态比对、写入与回显共用）
+  // DSH 全局（mcp-manager.json）直启 bat；其余客户端走 cmd /c
+  const dshManager = isDshManagerTarget(target);
+  const bridge = dshManager
+    ? buildLocalDshBridge(batPath)
+    : buildLocalBridge(batPath);
+
+  logDetail(`    bat 路径: ${batPath}`);
+  logDetail(
+    dshManager
+      ? "    启动方式: 直接执行 <bat>（DSH 全局 mcp-manager.json 的 command）"
+      : "    启动方式: cmd /c <bat>（cwd 与环境变量由 bat 统一持有）"
+  );
 
   // 展示各落点当前状态；任一落点读取异常则中止（避免对未知现状盲目覆盖）
   if (await reportCurrentStatus(target.files, bridge)) {
@@ -274,7 +290,9 @@ export async function doConfigure(batPath: string): Promise<void> {
 
   // 回显最终关键字段
   log.info("写入的本地启动定义");
-  const firstServer = target.files.find((file) => file.kind === "server");
+  const firstServer = target.files.find(
+    (file) => file.kind === "server" || file.kind === "dsh-manager"
+  );
   if (firstServer) {
     logDetail(`    ${JSON.stringify(firstServer.slot.render(bridge))}`);
   }
@@ -328,10 +346,12 @@ export async function doRemove(): Promise<void> {
 export async function doCheckStatus(batPath: string): Promise<void> {
   log.info("查看本地 MCP 配置状态（只读诊断）");
 
-  const bridge = buildLocalBridge(batPath);
-
   const target = await askTarget();
   if (!target) return;
+
+  const bridge = isDshManagerTarget(target)
+    ? buildLocalDshBridge(batPath)
+    : buildLocalBridge(batPath);
 
   await reportCurrentStatus(target.files, bridge);
   logDetail("    提示: 仅展示状态，未修改任何文件");

@@ -36,6 +36,12 @@ import {
   removeFromArray,
   setServerAtPath,
 } from "./json-mutate.js";
+import {
+  applyDshManagerDesired,
+  createDshManagerState,
+  parseDshManagerDoc,
+  readDshManagerStatus,
+} from "./dsh-manager.js";
 
 // ============================================================
 // 现状判定
@@ -52,6 +58,8 @@ import {
  *                                                删除场景不做一致性比对）
  *          - enable 型：数组含 enable.value    → consistent「已使能」
  *                       数组不含               → absent「未使能」
+ *          - dsh-manager 型：~/.dsh/mcp-manager.json 的 servers 数组按 name
+ *            查找条目，语义与 server 型一致（见 dsh-manager.ts）
  * @param sftp   已打开的 SFTP 会话句柄
  * @param file   落点描述符
  * @param bridge 本次桥接定义；null 表示只做存在性判定、不比对（删除场景）
@@ -65,6 +73,19 @@ export async function readTargetStatus(
   const info = await sftpReadText(sftp, file.remotePath);
   if (!info.exists) {
     return { status: "absent", detail: "文件不存在" };
+  }
+
+  if (file.kind === "dsh-manager") {
+    let doc: Record<string, unknown>;
+    try {
+      doc = parseDshManagerDoc(info.content ?? "");
+    } catch (err) {
+      return {
+        status: "error",
+        detail: err instanceof Error ? err.message : "JSON 解析失败",
+      };
+    }
+    return readDshManagerStatus(doc, file, bridge);
   }
 
   let json: Record<string, unknown>;
@@ -176,9 +197,9 @@ export function applyDesired(
  * @brief 单文件写入事务（配置/删除共用）
  * @details 统一"备份→读→应用→序列化→写→失败回滚"流程：
  *          1. 备份原文件为 .bak（已存在则跳过，保留首次备份）
- *          2. 读取原文件（不存在则当作空 JSON {}）
- *          3. JSON.parse
- *          4. 在内存对象上应用期望状态（applyDesired）
+ *          2. 读取原文件（不存在则当作空文档：JSON 为 {}，DSH 全局为默认状态）
+ *          3. 解析（JSON.parse / parseDshManagerDoc）
+ *          4. 在内存文档上应用期望状态（applyDesired / applyDshManagerDesired）
  *          5. 序列化（2 空格缩进 + 尾换行）
  *          6. 写回远端；写失败用 .bak 回滚
  * @param sftp    已打开的 SFTP 会话句柄
@@ -195,29 +216,48 @@ export async function commitTargetFile(
   // 1. 备份
   await sftpBackup(sftp, file.remotePath);
 
-  // 2. 读取（不存在则当作空对象）
+  // 2. 读取（不存在则当作空文档）
   const info = await sftpReadText(sftp, file.remotePath);
-  const rawContent = info.exists ? (info.content ?? "{}") : "{}";
+  const emptyContent = file.kind === "dsh-manager" ? "" : "{}";
+  const rawContent = info.exists
+    ? (info.content ?? emptyContent)
+    : emptyContent;
 
-  // 3. 解析
-  let json: Record<string, unknown>;
-  try {
-    json = JSON.parse(rawContent) as Record<string, unknown>;
-  } catch (err) {
-    throw new Error(
-      `JSON 解析失败 ${file.remotePath}: ${err instanceof Error ? err.message : err}`,
-      { cause: err }
-    );
+  // 3~5. 解析 → 应用期望状态 → 序列化；返回 false 表示无需改动
+  let newContent: string;
+  if (file.kind === "dsh-manager") {
+    let doc: Record<string, unknown>;
+    if (info.exists) {
+      try {
+        doc = parseDshManagerDoc(rawContent);
+      } catch (err) {
+        throw new Error(
+          `JSON 解析失败 ${file.remotePath}: ${err instanceof Error ? err.message : err}`,
+          { cause: err }
+        );
+      }
+    } else {
+      doc = createDshManagerState();
+    }
+    if (!applyDshManagerDesired(doc, file, desired)) {
+      return false;
+    }
+    newContent = JSON.stringify(doc, null, 2) + "\n";
+  } else {
+    let json: Record<string, unknown>;
+    try {
+      json = JSON.parse(rawContent) as Record<string, unknown>;
+    } catch (err) {
+      throw new Error(
+        `JSON 解析失败 ${file.remotePath}: ${err instanceof Error ? err.message : err}`,
+        { cause: err }
+      );
+    }
+    if (!applyDesired(json, file, desired)) {
+      return false;
+    }
+    newContent = JSON.stringify(json, null, 2) + "\n";
   }
-
-  // 4. 应用期望状态；返回 false 表示无需改动
-  const changed = applyDesired(json, file, desired);
-  if (!changed) {
-    return false;
-  }
-
-  // 5. 序列化（2 空格 + 尾换行）
-  const newContent = JSON.stringify(json, null, 2) + "\n";
 
   // 6. 写回；失败用 .bak 回滚
   try {

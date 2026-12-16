@@ -22,9 +22,10 @@
  * 目录结构按"写什么 → 往哪写 → 怎么写"一条线组织：
  *   - types.ts        领域模型与常量（BridgeServer / TargetFile / DesiredState / StatusResult）
  *   - bridge.ts       写什么：Windows 端点采集 + 本次桥接 server 构造
- *   - targets.ts      往哪写：五客户端 × 八落点的唯一权威数据表（CLIENTS）与模板展开
+ *   - targets.ts      往哪写：五客户端 × 九落点的唯一权威数据表（CLIENTS）与模板展开
  *   - file-ops.ts     怎么写：现状判定（readTargetStatus）+ 期望应用（applyDesired）
  *                     + 事务提交（commitTargetFile：备份→读→改→写→失败回滚）
+ *   - dsh-manager.ts  DSH 全局 mcp-manager.json（dsh-smkit 管理）读写纯函数
  *   - operations.ts   业务流程：落点路由交互（askTarget）+ 配置 / 删除 / 只读诊断
  *   - run.ts          主菜单 + 主入口
  *   - sftp.ts         SFTP 文件操作；json-mutate.ts JSON path 纯函数

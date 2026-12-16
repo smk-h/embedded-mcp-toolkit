@@ -41,9 +41,9 @@ embedded-mcp-toolkit local-mcp-config
 
 （4）确认后写入，单落点失败不影响其余；支持"查看（只读）"与"删除"。
 
-### 3. 八类落点
+### 3. 九类落点
 
-与 `remote-mcp-config` 共用同一张落点数据表（`src/cli/commands/remote-mcp-config/targets.ts` 的 `CLIENTS`），路径与容器结构两端一致，server 形态统一为 `cmd /c <bat>`：
+与 `remote-mcp-config` 共用同一张落点数据表（`src/cli/commands/remote-mcp-config/targets.ts` 的 `CLIENTS`），路径与容器结构两端一致，server 形态除 DSH 全局为直启 bat（dsh-smkit 管理的 `servers` 条目）外统一为 `cmd /c <bat>`：
 
 | 落点 | 文件 | server 形态 |
 |---|---|---|
@@ -52,6 +52,7 @@ embedded-mcp-toolkit local-mcp-config
 | CodeBuddy 全局 | `~/.codebuddy/mcp.json` | + `type: "stdio"` |
 | CodeBuddy 项目 | `{proj}/.mcp.json`（与 Claude 项目共用） | `{command, args}` |
 | ZCode 项目 | `{proj}/.zcode/config.json` | + `type` / `enabled` |
+| DSH 全局 | `~/.dsh/mcp-manager.json`（dsh-smkit 插件管理） | `servers` 数组条目，`name` 固定 `embedded-mcp-toolkit`，`command` 直写 bat 路径 |
 | DSH 项目 | `{proj}/.dsh/dshmm/mcp.json` | + `type` / `cwd` |
 | opencode 全局/项目 | `~/.config/opencode/opencode.json` / `{proj}/.opencode/opencode.json` | `command: ["cmd","/c",bat]` 数组形态 |
 

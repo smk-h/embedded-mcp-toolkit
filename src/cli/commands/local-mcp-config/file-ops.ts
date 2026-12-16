@@ -38,6 +38,12 @@ import {
 } from "../remote-mcp-config/types.js";
 import { applyDesired } from "../remote-mcp-config/file-ops.js";
 import {
+  applyDshManagerDesired,
+  createDshManagerState,
+  parseDshManagerDoc,
+  readDshManagerStatus,
+} from "../remote-mcp-config/dsh-manager.js";
+import {
   getContainerAtPath,
   getValueAtPath,
 } from "../remote-mcp-config/json-mutate.js";
@@ -62,12 +68,23 @@ export async function readTargetStatus(
     return { status: "absent", detail: "文件不存在" };
   }
 
+  const rawContent = readFileSync(file.remotePath, "utf-8");
+  if (file.kind === "dsh-manager") {
+    let doc: Record<string, unknown>;
+    try {
+      doc = parseDshManagerDoc(rawContent);
+    } catch (err) {
+      return {
+        status: "error",
+        detail: err instanceof Error ? err.message : "JSON 解析失败",
+      };
+    }
+    return readDshManagerStatus(doc, file, bridge);
+  }
+
   let json: Record<string, unknown>;
   try {
-    json = JSON.parse(readFileSync(file.remotePath, "utf-8")) as Record<
-      string,
-      unknown
-    >;
+    json = JSON.parse(rawContent) as Record<string, unknown>;
   } catch {
     return { status: "error", detail: "JSON 解析失败" };
   }
@@ -112,9 +129,9 @@ export async function readTargetStatus(
  * @brief 单文件写入事务（配置/删除共用）
  * @details 统一"备份→读→应用→序列化→建目录→写→失败回滚"流程：
  *          1. 备份原文件为 .bak（已存在 .bak 则跳过，保留首次备份）
- *          2. 读取原文件（不存在则当作空 JSON {}）
- *          3. JSON.parse（失败抛出，不建文件）
- *          4. 内存应用期望状态（applyDesired；无需改动则提前返回）
+ *          2. 读取原文件（不存在则当作空文档：JSON 为 {}，DSH 全局为默认状态）
+ *          3. 解析（JSON.parse / parseDshManagerDoc，失败抛出，不建文件）
+ *          4. 内存应用期望状态（applyDesired / applyDshManagerDesired；无需改动则提前返回）
  *          5. 序列化（2 空格缩进 + 尾换行）并按需创建落点父目录
  *          6. 写回；写失败用 .bak 回滚
  * @param file    落点描述符
@@ -133,28 +150,50 @@ export async function commitTargetFile(
     copyFileSync(file.remotePath, file.remotePath + ".bak");
   }
 
-  // 2. 读取（不存在则当作空对象）
-  const rawContent = exists ? readFileSync(file.remotePath, "utf-8") : "{}";
+  // 2. 读取（不存在则当作空文档）
+  const emptyContent = file.kind === "dsh-manager" ? "" : "{}";
+  const rawContent = exists
+    ? readFileSync(file.remotePath, "utf-8")
+    : emptyContent;
 
-  // 3. 解析
-  let json: Record<string, unknown>;
-  try {
-    json = JSON.parse(rawContent) as Record<string, unknown>;
-  } catch (err) {
-    throw new Error(
-      `JSON 解析失败 ${file.remotePath}: ${err instanceof Error ? err.message : err}`,
-      { cause: err }
-    );
+  // 3~5. 解析 → 应用期望状态 → 序列化
+  let newContent: string;
+  if (file.kind === "dsh-manager") {
+    let doc: Record<string, unknown>;
+    if (exists) {
+      try {
+        doc = parseDshManagerDoc(rawContent);
+      } catch (err) {
+        throw new Error(
+          `JSON 解析失败 ${file.remotePath}: ${err instanceof Error ? err.message : err}`,
+          { cause: err }
+        );
+      }
+    } else {
+      doc = createDshManagerState();
+    }
+    if (!applyDshManagerDesired(doc, file, desired)) {
+      return false;
+    }
+    newContent = JSON.stringify(doc, null, 2) + "\n";
+  } else {
+    let json: Record<string, unknown>;
+    try {
+      json = JSON.parse(rawContent) as Record<string, unknown>;
+    } catch (err) {
+      throw new Error(
+        `JSON 解析失败 ${file.remotePath}: ${err instanceof Error ? err.message : err}`,
+        { cause: err }
+      );
+    }
+    // 应用期望状态；返回 false 表示无需改动
+    if (!applyDesired(json, file, desired)) {
+      return false;
+    }
+    newContent = JSON.stringify(json, null, 2) + "\n";
   }
 
-  // 4. 应用期望状态；返回 false 表示无需改动
-  const changed = applyDesired(json, file, desired);
-  if (!changed) {
-    return false;
-  }
-
-  // 5. 序列化（2 空格 + 尾换行）；落点父目录不存在时创建
-  const newContent = JSON.stringify(json, null, 2) + "\n";
+  // 落点父目录不存在时创建
   mkdirSync(dirname(file.remotePath), { recursive: true });
 
   // 6. 写回；失败用 .bak 回滚

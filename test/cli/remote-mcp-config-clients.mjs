@@ -6,11 +6,12 @@
  * 锁住「每类客户端 × 每个配置范围」在远端写哪几个文件、server 对象长什么样，
  * 作为 targets.ts 落点数据表的安全网。覆盖：
  *   1. 数据表完备性与客户端菜单顺序（新增客户端须在此补期望）
- *   2. 八类落点的路径、label、server 容器路径与 render 形态（逐字段）
+ *   2. 九类落点的路径、label、server 容器路径与 render 形态（逐字段）
  *   3. 取消语义：项目路径为空时 resolveTargets 返回 null
  *   4. 全局落点经 getHome 展开 ~（不得硬编码家目录）
  *   5. Claude 与 CodeBuddy 项目级共用 .mcp.json：形态须逐字节一致
  *   6. json-mutate 纯函数的写入/删除往返（锁住"怎么写"的一半）
+ *   7. dsh-manager 纯函数的 JSON 往返（写入/状态/删除/保留 id 与顶层字段）
  *
  * 全部断言通过输出 ALL PASS 并退出码 0，否则列出失败项。
  * 运行：node test/cli/remote-mcp-config-clients.mjs（需先 npm run build）
@@ -30,6 +31,12 @@ import {
   removeServerAtPath,
   setServerAtPath,
 } from "../../out/cli/commands/remote-mcp-config/json-mutate.js";
+import {
+  applyDshManagerDesired,
+  createDshManagerState,
+  parseDshManagerDoc,
+  readDshManagerStatus,
+} from "../../out/cli/commands/remote-mcp-config/dsh-manager.js";
 
 let failed = 0;
 const assert = (cond, msg) => {
@@ -121,6 +128,22 @@ const EXPECTED = {
       render: { command: "ssh", args: A, type: "stdio", enabled: true },
     },
   ],
+  "dsh/global": [
+    {
+      path: `${HOME}/.dsh/mcp-manager.json`,
+      label: "DSH 全局（~/.dsh/mcp-manager.json）",
+      dshManager: {
+        serverName: "embedded-mcp-toolkit",
+        render: {
+          name: "embedded-mcp-toolkit",
+          type: "stdio",
+          command: "ssh",
+          args: A,
+          env: {},
+        },
+      },
+    },
+  ],
   "dsh/project": [
     {
       path: `${PROJ}/.dsh/dshmm/mcp.json`,
@@ -176,7 +199,7 @@ for (const [id, spec] of ENTRIES) {
   assert(CLIENTS[id] === spec, `数据表按 id 可反查落点数据：${id}`);
 }
 
-// ── 2. 八类落点的路径、label 与写入形态 ───────────────────
+// ── 2. 九类落点的路径、label 与写入形态 ───────────────────
 for (const [id, spec] of ENTRIES) {
   for (const scope of supportedScopes(spec)) {
     const key = `${id}/${scope}`;
@@ -217,6 +240,32 @@ for (const [id, spec] of ENTRIES) {
         assert(
           file.enable.value === exp.enableValue,
           `${key}[${i}] 使能值 ${exp.enableValue}`
+        );
+      }
+      if (exp.dshManager) {
+        if (!assertKind(file, "dsh-manager", `${key}[${i}]`)) return;
+        assert(
+          file.slot.serverName === exp.dshManager.serverName,
+          `${key}[${i}] DSH 全局条目 name ${exp.dshManager.serverName}`
+        );
+        const rendered = file.slot.render(BRIDGE);
+        assert(
+          typeof rendered.id === "string" && rendered.id.length > 0,
+          `${key}[${i}] DSH manager render 生成非空 id`
+        );
+        assert(
+          JSON.stringify({
+            name: rendered.name,
+            type: rendered.type,
+            command: rendered.command,
+            args: rendered.args,
+            env: rendered.env,
+          }) === JSON.stringify(exp.dshManager.render),
+          `${key}[${i}] DSH manager render 形态 ${JSON.stringify(exp.dshManager.render)}`
+        );
+        assert(
+          file.slot.render(BRIDGE, "fixed-id").id === "fixed-id",
+          `${key}[${i}] DSH manager render 可复用指定 id`
         );
       }
       if (exp.rootSchema) {
@@ -312,6 +361,146 @@ for (const [id, spec] of ENTRIES) {
     removeFromArray(arr, KEY) === true && arr.length === 0,
     "removeFromArray 移除后数组为空"
   );
+}
+
+// ── 7. dsh-manager 往返：JSON 解析 / 状态 / 写入 / 删除 ────
+{
+  const dshFile = (await resolveTargets(ctx, "dsh", "global"))[0];
+  if (assertKind(dshFile, "dsh-manager", "dsh/global[0]")) {
+    const sample = JSON.stringify(
+      {
+        servers: [
+          {
+            id: "other1234567",
+            name: "other-server",
+            type: "stdio",
+            command: "node",
+            args: ["x.js"],
+            env: {},
+          },
+        ],
+        workspaceTokens: { k: {} },
+        onDemandToolInjection: false,
+        debugPageEnabled: false,
+        autoReconnect: true,
+      },
+      null,
+      2
+    );
+    const doc = parseDshManagerDoc(sample);
+    assert(
+      Array.isArray(doc.servers) && doc.servers.length === 1,
+      "parseDshManagerDoc 解析 servers 数组"
+    );
+    assert(
+      readDshManagerStatus(doc, dshFile, BRIDGE).status === "absent",
+      "DSH 全局未配置时状态 absent"
+    );
+    assert(
+      applyDshManagerDesired(doc, dshFile, { present: true, bridge: BRIDGE }) ===
+        true,
+      "DSH 全局写入返回 true"
+    );
+    assert(doc.servers.length === 2, "DSH 全局写入追加 servers 条目");
+    const entry = doc.servers[1];
+    assert(
+      typeof entry.id === "string" && entry.id.length > 0,
+      "DSH 全局新条目带非空 id"
+    );
+    assert(
+      JSON.stringify({
+        name: entry.name,
+        type: entry.type,
+        command: entry.command,
+        args: entry.args,
+        env: entry.env,
+      }) ===
+        JSON.stringify({
+          name: "embedded-mcp-toolkit",
+          type: "stdio",
+          command: "ssh",
+          args: A,
+          env: {},
+        }),
+      "DSH 全局条目逐字段一致"
+    );
+    assert(
+      doc.autoReconnect === true &&
+        JSON.stringify(doc.workspaceTokens) === JSON.stringify({ k: {} }),
+      "DSH 全局写入保留顶层其它字段"
+    );
+    assert(
+      readDshManagerStatus(doc, dshFile, BRIDGE).status === "consistent",
+      "DSH 全局写入后状态 consistent"
+    );
+    const originalId = entry.id;
+    assert(
+      applyDshManagerDesired(doc, dshFile, {
+        present: true,
+        bridge: { command: "ssh", args: ["-i", "new"] },
+      }) === true,
+      "DSH 全局覆盖更新返回 true"
+    );
+    assert(
+      doc.servers.length === 2 && doc.servers[1].id === originalId,
+      "DSH 全局覆盖更新保留原 id（不新增重复条目）"
+    );
+    assert(
+      readDshManagerStatus(doc, dshFile, BRIDGE).status === "inconsistent",
+      "command/args 不一致时状态 inconsistent"
+    );
+    assert(
+      applyDshManagerDesired(doc, dshFile, { present: false }) === true,
+      "DSH 全局删除返回 true"
+    );
+    assert(
+      doc.servers.length === 1 && doc.servers[0].name === "other-server",
+      "DSH 全局删除仅移除同名条目并保留其它 server"
+    );
+    assert(
+      readDshManagerStatus(doc, dshFile, BRIDGE).status === "absent",
+      "DSH 全局删除后状态 absent"
+    );
+    assert(
+      applyDshManagerDesired(doc, dshFile, { present: false }) === false,
+      "DSH 全局重复删除返回 false"
+    );
+
+    const empty = createDshManagerState();
+    applyDshManagerDesired(empty, dshFile, { present: true, bridge: BRIDGE });
+    assert(
+      readDshManagerStatus(empty, dshFile, null).status === "present",
+      "bridge 为 null 时状态 present（仅存在性）"
+    );
+    assert(
+      JSON.stringify(empty.workspaceTokens) === "{}" &&
+        empty.onDemandToolInjection === false &&
+        empty.debugPageEnabled === false,
+      "createDshManagerState 带插件默认顶层字段"
+    );
+
+    let threw = false;
+    try {
+      parseDshManagerDoc("{bad");
+    } catch {
+      threw = true;
+    }
+    assert(threw, "非法 JSON 时 parseDshManagerDoc 抛错");
+    threw = false;
+    try {
+      parseDshManagerDoc("[]");
+    } catch {
+      threw = true;
+    }
+    assert(threw, "顶层不是对象时 parseDshManagerDoc 抛错");
+    threw = false;
+    try {
+      parseDshManagerDoc('{"servers":{}}');
+    } catch {
+      threw = true;
+    }
+    assert(threw, "servers 不是数组时 parseDshManagerDoc 抛错");
+  }
 }
 
 console.log(
