@@ -12,11 +12,15 @@
  *   5. Claude 与 CodeBuddy 项目级共用 .mcp.json：形态须逐字节一致
  *   6. json-mutate 纯函数的写入/删除往返（锁住"怎么写"的一半）
  *   7. dsh-manager 纯函数的 JSON 往返（写入/状态/删除/保留 id 与顶层字段）
+ *   8. 远端沙箱落盘：模拟 SFTP 写入全部落点（.embedded/tmp/lv-remote-agent-test）
  *
  * 全部断言通过输出 ALL PASS 并退出码 0，否则列出失败项。
  * 运行：node test/cli/remote-mcp-config-clients.mjs（需先 npm run build）
  * ======================================================
  */
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { dirname, join, resolve } from "path";
+import { fileURLToPath } from "url";
 import {
   CLIENTS,
   resolveTargets,
@@ -37,6 +41,11 @@ import {
   parseDshManagerDoc,
   readDshManagerStatus,
 } from "../../out/cli/commands/mcpcfg/dsh-manager.js";
+import {
+  commitTargetFile,
+  readTargetStatus,
+} from "../../out/cli/commands/mcpcfg/file-ops.js";
+import { createSftpFileIO } from "../../out/cli/commands/mcpcfg/remote/io.js";
 
 let failed = 0;
 const assert = (cond, msg) => {
@@ -501,6 +510,130 @@ for (const [id, spec] of ENTRIES) {
     }
     assert(threw, "servers 不是数组时 parseDshManagerDoc 抛错");
   }
+}
+
+// ── 8. 远端沙箱落盘：模拟 SFTP 写入全部落点（沙箱保留, 供人工核对） ──
+{
+  const HERE = dirname(fileURLToPath(import.meta.url));
+  const SANDBOX = resolve(
+    HERE,
+    "..",
+    "..",
+    ".embedded",
+    "tmp",
+    "lv-remote-agent-test"
+  );
+  rmSync(SANDBOX, { recursive: true, force: true });
+  mkdirSync(join(SANDBOX, "home"), { recursive: true });
+  mkdirSync(join(SANDBOX, "proj"), { recursive: true });
+
+  // 虚拟 POSIX 根（模拟远端 Linux）：/remote 映射到本地沙箱目录
+  const VROOT = "/remote";
+  const SB_HOME = `${VROOT}/home`;
+  const SB_PROJ = `${VROOT}/proj`;
+  const toLocal = (virtualPath) => {
+    const rel = virtualPath.slice(VROOT.length).replace(/^\/+/, "");
+    return rel ? join(SANDBOX, ...rel.split("/")) : SANDBOX;
+  };
+  // 最小 SFTPWrapper 桩：足够驱动 sftp.ts 的 stat/readFile/writeFile/mkdir
+  const fakeSftp = {
+    stat(path, cb) {
+      if (existsSync(toLocal(path))) cb(null, {});
+      else cb(new Error("ENOENT"));
+    },
+    readFile(path, cb) {
+      try {
+        cb(null, readFileSync(toLocal(path)));
+      } catch (err) {
+        cb(err);
+      }
+    },
+    writeFile(path, content, encoding, cb) {
+      try {
+        writeFileSync(toLocal(path), content, encoding);
+        cb(null);
+      } catch (err) {
+        cb(err);
+      }
+    },
+    mkdir(path, cb) {
+      try {
+        mkdirSync(toLocal(path));
+        cb(null);
+      } catch (err) {
+        cb(err);
+      }
+    },
+  };
+  const io = createSftpFileIO(fakeSftp);
+  const sandboxCtx = {
+    getHome: async () => SB_HOME,
+    askProjectPath: async () => SB_PROJ,
+  };
+
+  // 预置既有 .claude.json（验证保留其它 server 与顶层字段）
+  const claudeGlobalAbs = join(SANDBOX, "home", ".claude.json");
+  writeFileSync(
+    claudeGlobalAbs,
+    JSON.stringify(
+      {
+        mcpServers: { "other-server": { command: "node", args: ["other.js"] } },
+        numStartups: 42,
+      },
+      null,
+      2
+    ) + "\n"
+  );
+
+  // 逐客户端 / 范围写入全部落点，随后校验状态为 consistent
+  const written = [];
+  for (const [id, spec] of ENTRIES) {
+    for (const scope of supportedScopes(spec)) {
+      const files = await resolveTargets(sandboxCtx, id, scope);
+      assert(
+        Array.isArray(files) && files.length > 0,
+        `沙箱 ${id}/${scope} 落点解析非空`
+      );
+      for (const file of files ?? []) {
+        await commitTargetFile(io, file, { present: true, bridge: BRIDGE });
+        written.push({ tag: `${id}/${scope}[${file.label}]`, file });
+      }
+    }
+  }
+  for (const { tag, file } of written) {
+    const status = await readTargetStatus(io, file, BRIDGE, "桥接定义");
+    assert(status.status === "consistent", `沙箱 ${tag} 写入后状态 consistent`);
+  }
+
+  // 内容抽检：Claude 全局保留预置项；DSH 全局为 ssh 桥接条目
+  const claudeGlobal = JSON.parse(readFileSync(claudeGlobalAbs, "utf-8"));
+  assert(
+    JSON.stringify(claudeGlobal.mcpServers["embedded-board"]) ===
+      JSON.stringify({ command: "ssh", args: A }),
+    "沙箱 Claude 全局写入 ssh 桥接 server"
+  );
+  assert(
+    claudeGlobal.mcpServers["other-server"]?.command === "node" &&
+      claudeGlobal.numStartups === 42,
+    "沙箱 Claude 全局保留预置 server 与顶层字段"
+  );
+  const dshGlobal = JSON.parse(
+    readFileSync(join(SANDBOX, "home", ".dsh", "mcp-manager.json"), "utf-8")
+  );
+  const dshEntry = dshGlobal.servers.find(
+    (entry) => entry.name === "embedded-mcp-toolkit"
+  );
+  assert(
+    dshEntry?.type === "stdio" &&
+      dshEntry?.command === "ssh" &&
+      JSON.stringify(dshEntry?.args) === JSON.stringify(A),
+    "沙箱 DSH 全局写入 ssh 桥接条目"
+  );
+  assert(
+    existsSync(claudeGlobalAbs + ".bak"),
+    "沙箱首次写入已存在文件时产生 .bak 备份"
+  );
+  console.log(`沙箱已保留, 供人工核对: ${SANDBOX}`);
 }
 
 console.log(
