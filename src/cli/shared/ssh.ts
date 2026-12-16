@@ -8,7 +8,7 @@
  * Description: SSH 传输层共享模块
  *
  * 提供 SSH 连接、命令执行、文件上传/下载、地址解析等传输能力，供 sshd-config 与
- * remote-mcp-config 两个交互式命令共用。本模块不含任何业务概念，是纯粹的 SSH + IO
+ * mcpcfg 等交互式命令共用。本模块不含任何业务概念，是纯粹的 SSH + IO
  * 辅助库：不依赖 @clack/prompts，不输出业务日志，不感知 MCP/claude/zcode。
  *
  * 设计原则：函数实现与从 sshd-config.ts 迁出时保持逐字一致（仅补 export 与 JSDoc），

@@ -9,7 +9,7 @@
  *
  * 提供 readline 问答、清屏、暂停、密码安全输入、stdin raw 模式锁定等终端交互能力，
  * 以及本机连接信息（用户名 + IPv4 地址）采集。供 sshd-config、cloudflared、
- * remote-mcp-config 等交互式命令共用，保证交互范式一致（清屏 + 菜单 + clack 组件）。
+ * mcpcfg 等交互式命令共用，保证交互范式一致（清屏 + 菜单 + clack 组件）。
  *
  * 设计原则：函数实现与从 sshd-config.ts 迁出时保持逐字一致（仅补 export 与 JSDoc）。
  * ======================================================

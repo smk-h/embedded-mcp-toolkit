@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * =====================================================
- * local-mcp-config 离线测试（边界断言 + 全 agent 沙箱生成实测）
+ * mcpcfg local 离线测试（边界断言 + 全 agent 沙箱生成实测）
  *
  * 三段式结构：
  *   一、bridge 形态与 bat 探测边界（临时目录, 自清理）
@@ -36,15 +36,22 @@ import {
   buildLocalBridge,
   buildLocalDshBridge,
   detectBatCandidates,
-} from "../../out/cli/commands/local-mcp-config/bridge.js";
+} from "../../out/cli/commands/mcpcfg/local/bridge.js";
+import { localFileIO } from "../../out/cli/commands/mcpcfg/local/io.js";
 import {
   commitTargetFile,
   readTargetStatus,
-} from "../../out/cli/commands/local-mcp-config/file-ops.js";
+} from "../../out/cli/commands/mcpcfg/file-ops.js";
 import {
   CLIENTS,
   resolveTargets,
-} from "../../out/cli/commands/remote-mcp-config/targets.js";
+} from "../../out/cli/commands/mcpcfg/targets.js";
+
+/** 本地 fs 适配：共享 file-ops 需显式传入 IO 与文案称谓 */
+const readStatus = (file, bridge) =>
+  readTargetStatus(localFileIO, file, bridge, "本地启动定义");
+const commitFile = (file, desired) =>
+  commitTargetFile(localFileIO, file, desired);
 
 let failed = 0;
 const assert = (cond, msg) => {
@@ -112,16 +119,16 @@ const bridge = buildLocalBridge(BAT);
   const [serverFile, enableFile] = files;
 
   // 未配置状态
-  let st = await readTargetStatus(serverFile, bridge);
+  let st = await readStatus(serverFile, bridge);
   assert(st.status === "absent", `写入前状态 absent: ${st.detail}`);
 
   // 写入（父目录 .claude 不存在, 应自动创建）
   assert(
-    (await commitTargetFile(serverFile, { present: true, bridge })) === true,
+    (await commitFile(serverFile, { present: true, bridge })) === true,
     "server 落点写入返回 true"
   );
   assert(
-    (await commitTargetFile(enableFile, { present: true, bridge })) === true,
+    (await commitFile(enableFile, { present: true, bridge })) === true,
     "enable 落点写入返回 true"
   );
   assert(
@@ -147,10 +154,10 @@ const bridge = buildLocalBridge(BAT);
   );
 
   // 状态 consistent + 重复写入（server 型总是重写, 与远端语义一致）
-  st = await readTargetStatus(serverFile, bridge);
+  st = await readStatus(serverFile, bridge);
   assert(st.status === "consistent", `写入后状态 consistent: ${st.detail}`);
   assert(
-    (await commitTargetFile(serverFile, { present: true, bridge })) === true,
+    (await commitFile(serverFile, { present: true, bridge })) === true,
     "重复写入返回 true（server 型总是重写, 顺带归一漂移字段）"
   );
   assert(
@@ -166,7 +173,7 @@ const bridge = buildLocalBridge(BAT);
     serverFile2.remotePath,
     JSON.stringify({ mcpServers: { other: { command: "foo" } } }, null, 2) + "\n"
   );
-  await commitTargetFile(serverFile2, { present: true, bridge });
+  await commitFile(serverFile2, { present: true, bridge });
   const kept = JSON.parse(readFileSync(serverFile2.remotePath, "utf-8"));
   assert(
     kept.mcpServers.other &&
@@ -181,15 +188,15 @@ const bridge = buildLocalBridge(BAT);
 
   // 删除: server 与使能项移除, 重复删除返回 false
   assert(
-    (await commitTargetFile(serverFile, { present: false })) === true,
+    (await commitFile(serverFile, { present: false })) === true,
     "删除 server 返回 true"
   );
   assert(
-    (await commitTargetFile(enableFile, { present: false })) === true,
+    (await commitFile(enableFile, { present: false })) === true,
     "删除使能项返回 true"
   );
   assert(
-    (await commitTargetFile(serverFile, { present: false })) === false,
+    (await commitFile(serverFile, { present: false })) === false,
     "重复删除返回 false"
   );
   const afterRemove = JSON.parse(readFileSync(serverFile.remotePath, "utf-8"));
@@ -242,19 +249,19 @@ const bridge = buildLocalBridge(BAT);
     ) + "\n"
   );
 
-  let st = await readTargetStatus(dshFile, dshBridge);
+  let st = await readStatus(dshFile, dshBridge);
   assert(
     st.status === "consistent",
     `DSH 全局已有同形条目状态 consistent: ${st.detail}`
   );
-  st = await readTargetStatus(dshFile, bridge);
+  st = await readStatus(dshFile, bridge);
   assert(
     st.status === "inconsistent",
     "DSH 全局传 cmd /c 启动定义时判定不一致"
   );
 
   assert(
-    (await commitTargetFile(dshFile, { present: true, bridge: dshBridge })) ===
+    (await commitFile(dshFile, { present: true, bridge: dshBridge })) ===
       true,
     "DSH 全局写入返回 true"
   );
@@ -305,9 +312,9 @@ const bridge = buildLocalBridge(BAT);
     ...CLIENTS.dsh.global[0],
     remotePath: join(newDir, "mcp-manager.json"),
   };
-  st = await readTargetStatus(newFile, dshBridge);
+  st = await readStatus(newFile, dshBridge);
   assert(st.status === "absent", "DSH 全局无文件时状态 absent");
-  await commitTargetFile(newFile, { present: true, bridge: dshBridge });
+  await commitFile(newFile, { present: true, bridge: dshBridge });
   const created = JSON.parse(readFileSync(newFile.remotePath, "utf-8"));
   assert(
     Array.isArray(created.servers) && created.servers.length === 1,
@@ -331,7 +338,7 @@ const bridge = buildLocalBridge(BAT);
 
   // 删除：仅移同名条目，保留其它条目与顶层字段
   assert(
-    (await commitTargetFile(dshFile, { present: false })) === true,
+    (await commitFile(dshFile, { present: false })) === true,
     "DSH 全局删除返回 true"
   );
   const afterDel = JSON.parse(readFileSync(statePath, "utf-8"));
@@ -343,7 +350,7 @@ const bridge = buildLocalBridge(BAT);
     "DSH 全局删除仅移除同名条目并保留其它条目与字段"
   );
   assert(
-    (await commitTargetFile(dshFile, { present: false })) === false,
+    (await commitFile(dshFile, { present: false })) === false,
     "DSH 全局重复删除返回 false"
   );
   rmSync(dshDir, { recursive: true, force: true });
@@ -417,17 +424,17 @@ const bridge = buildLocalBridge(BAT);
       assert(false, `${tag} 落点解析失败（resolveTargets 返回空）`);
       return;
     }
-    // DSH 全局落点使用 bat 直启定义（与 local-mcp-config 命令一致）
+    // DSH 全局落点使用 bat 直启定义（与 mcpcfg local 命令一致）
     const bridgeFor =
       files[0].kind === "dsh-manager" ? buildLocalDshBridge(BAT) : bridge;
     for (const file of files) {
-      const status = await readTargetStatus(file, bridgeFor);
+      const status = await readStatus(file, bridgeFor);
       assert(
         status.status === preStatus,
         `${tag} 写入前状态=${preStatus} [${file.label}]`,
         status.detail
       );
-      await commitTargetFile(file, { present: true, bridge: bridgeFor });
+      await commitFile(file, { present: true, bridge: bridgeFor });
     }
     for (const exp of expects) {
       const abs = resolve(exp.file.replace("{HOME}", HOME).replace("{PROJ}", PROJ));

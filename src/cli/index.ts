@@ -21,8 +21,7 @@ import {
   runCloudflared,
   runCloudflaredAction,
 } from "./commands/cloudflared/index.js";
-import { runRemoteMcpConfig } from "./commands/remote-mcp-config/index.js";
-import { runLocalMcpConfig } from "./commands/local-mcp-config/index.js";
+import { registerMcpcfgCommand } from "./commands/mcpcfg/index.js";
 import { runCnb } from "./commands/cnb/index.js";
 import { runRegexVerify } from "./commands/regex-verify.js";
 
@@ -45,8 +44,9 @@ import { runRegexVerify } from "./commands/regex-verify.js";
  * │   ├── status                 ←   查看隧道状态与域名
  * │   ├── log                    ←   查看隧道日志尾部
  * │   └── install                ←   安装 cloudflared(winget / 便携版)
- * ├── remote-mcp-config          ← 登录远程 Linux 配置 claude/zcode/opencode/dsh/codebuddy 的 MCP 桥接（.action()）
- * ├── local-mcp-config           ← 为本机其它项目目录生成 claude/zcode/opencode/dsh/codebuddy 的本地 MCP 配置（.action()）
+ * ├── mcpcfg                     ← MCP 配置父命令（无 .action()，聚合子命令）
+ * │   ├── local                  ←   为本机其它项目目录生成各客户端本地 MCP 配置
+ * │   └── remote                 ←   登录远程 Linux 配置各客户端 MCP 桥接
  * ├── cnb                        ← 一键打通 CNB 云环境与 Windows 本地 MCP（.action()）
  * ├── config                     ← 打印当前配置（.action()）
  * ├── demo                       ← 演示父命令（无 .action()，聚合子命令）
@@ -359,61 +359,26 @@ cloudflaredCmd.action(() => {
 });
 
 // =============================================================================
-// remote-mcp-config 命令 —— 登录远程 Linux 配置 claude/zcode/opencode/dsh/codebuddy 的 MCP 桥接
+// mcpcfg 命令 —— 各 AI 客户端 MCP 配置（父命令聚合 local / remote 子命令）
 // =============================================================================
 
 /**
- * @brief 远程 MCP 桥接配置命令
- * @details 与 sshd-config 对偶：从本机 SSH 登录远程 Linux 服务器，交互式地在远端
- *          配置 claude/zcode/opencode/dsh/codebuddy 的 MCP 桥接 server（ssh 转发到本机的
- *          remote-start-mcp.bat）。覆盖九类落点——Claude 全局/项目、CodeBuddy 全局/项目、
- *          ZCode 项目、DSH 全局（~/.dsh/mcp-manager.json，dsh-smkit 管理）/项目、
- *          opencode 全局/项目；各落点路径与 server 形态的权威定义见
- *          src/cli/commands/remote-mcp-config/targets.ts 的 CLIENTS 数据表。配置前先读取
- *          展示状态，支持配置/查看/删除。所有文件操作通过 SFTP 完成，远端无需预装 node。
+ * @brief MCP 配置命令树
+ * @details 将原本两个对称的顶层命令合并为父子命令结构（同 dev）：
+ *          - mcpcfg local  ：本机（Windows）fs 直写，为其它项目生成各客户端 MCP 配置
+ *          - mcpcfg remote ：SSH/SFTP 登录远程 Linux，在远端写 MCP 桥接配置
+ *          共享领域模型、九类落点数据表（src/cli/commands/mcpcfg/targets.ts 的
+ *          CLIENTS 数据表）、菜单循环与落点文件操作引擎；子命令入口只注入本机/远端
+ *          差异（IO 适配、落点解析上下文、启动定义、文案）。
  *
- * @par 子命令类型 顶层内联命令 —— 通过 `.action()` 在同一进程内执行回调。
- *
- * @example
- * embedded-mcp-toolkit remote-mcp-config
- */
-program
-  .command("remote-mcp-config")
-  .description(
-    "登录远程 Linux 配置 claude/zcode/opencode/dsh/codebuddy 的 MCP 桥接（交互式菜单）"
-  )
-  .action(() => {
-    runRemoteMcpConfig({});
-  });
-
-// =============================================================================
-// local-mcp-config 命令 —— 为本机其它项目目录生成各客户端的本地 MCP 配置
-// =============================================================================
-
-/**
- * @brief 本地 MCP 配置命令
- * @details 与 remote-mcp-config 对偶：为本机（Windows）其它项目目录交互式生成
- *          claude/zcode/opencode/dsh/codebuddy 的本地 MCP 配置。server 统一为
- *          `cmd /c <remote-start-mcp.bat 绝对路径>`——bat 锚定 cwd 并持有全部
- *          环境变量（env 单一事实来源），生成的配置不含 env 块。运行时自动探测
- *          bat 绝对路径（包根 / exe 目录 / cwd 三候选，未命中可手输），覆盖
- *          九类落点（与 remote-mcp-config 共用 targets.ts 的 CLIENTS 数据表；
- *          DSH 全局为 ~/.dsh/mcp-manager.json，直接以 bat 路径作为 command），
- *          支持配置/查看/删除。所有文件操作为本机 fs 直写，带 .bak 备份与回滚。
- *
- * @par 子命令类型 顶层内联命令 —— 通过 `.action()` 在同一进程内执行回调。
+ * @par 子命令类型 父命令聚合 —— 父命令无 .action()，子命令注册收敛于
+ *          commands/mcpcfg/index.ts 的 registerMcpcfgCommand。
  *
  * @example
- * embedded-mcp-toolkit local-mcp-config
+ * embedded-mcp-toolkit mcpcfg local
+ * embedded-mcp-toolkit mcpcfg remote
  */
-program
-  .command("local-mcp-config")
-  .description(
-    "为本机其它项目目录生成 claude/zcode/opencode/dsh/codebuddy 的本地 MCP 配置（交互式菜单）"
-  )
-  .action(() => {
-    runLocalMcpConfig({});
-  });
+registerMcpcfgCommand(program);
 
 // =============================================================================
 // cnb 命令 —— 一键打通 CNB 云开发环境与 Windows 本地 MCP

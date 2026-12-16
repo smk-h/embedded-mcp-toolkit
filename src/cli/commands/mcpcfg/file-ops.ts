@@ -3,12 +3,16 @@
  * Copyright © sumu. 2022-present. Tech. Co., Ltd. All rights reserved.
  * File name  : file-ops.ts
  * Author     : sumu
- * Date       : 2026/09/25
+ * Date       : 2026/12/16
  * Version    : x.x.x
- * Description: 怎么写 —— 单个落点文件的操作引擎：现状判定、期望应用与事务提交
+ * Description: 怎么写 —— 落点文件操作引擎：现状判定、期望应用与事务提交
+ *
+ * 与传输无关的共享实现：本地 fs 与远端 SFTP 各自实现 TargetFileIO
+ * （readText/writeText/backup），本文件只做解析、状态判定、期望应用与
+ * "备份→读→应用→序列化→写回→失败回滚"事务。
  *
  * 三个函数按流水线排列，对具体客户端零特例（形态差异都在 TargetFile 自带）：
- *   - readTargetStatus  读远端文件，判定 embedded-board 当前状态（五态，见 types.ts）
+ *   - readTargetStatus  读取落点文件，判定 embedded-board 当前状态（五态，见 types.ts）
  *   - applyDesired      在内存 JSON 上应用期望状态（写入 / 移除），纯函数
  *   - commitTargetFile  事务提交：备份 → 读 → 应用 → 序列化 → 写回 → 失败回滚
  *
@@ -17,16 +21,15 @@
  * ======================================================
  */
 
-import { type SFTPWrapper } from "ssh2";
-
 import {
   type BridgeServer,
   type DesiredState,
+  type EnableTargetFile,
   SERVER_KEY,
+  type ServerTargetFile,
   type StatusResult,
   type TargetFile,
 } from "./types.js";
-import { sftpBackup, sftpReadText, sftpWriteText } from "./sftp.js";
 import {
   ensureArrayAtPath,
   ensureInArray,
@@ -44,14 +47,31 @@ import {
 } from "./dsh-manager.js";
 
 // ============================================================
+// 文件 IO 适配器
+// ============================================================
+
+/**
+ * @brief 落点文件读写适配器（本地 fs / 远端 SFTP 各自实现）
+ * @details 把两种传输原语收敛成最小接口：
+ *          - readText：探测存在性并读取全文（不存在返回 {exists:false}，不视为错误）
+ *          - writeText：写入全文（实现方负责按需创建父目录）
+ *          - backup：备份为 <path>.bak（.bak 已存在或原文件不存在时跳过）
+ */
+export interface TargetFileIO {
+  readText(path: string): Promise<{ exists: boolean; content?: string }>;
+  writeText(path: string, content: string): Promise<void>;
+  backup(path: string): Promise<void>;
+}
+
+// ============================================================
 // 现状判定
 // ============================================================
 
 /**
  * @brief 读取单个落点的当前状态（五态）
- * @details 通过 SFTP 读取目标文件并解析，按落点类型判定：
+ * @details 读取目标文件并解析，按落点类型判定：
  *          - 文件不存在                        → absent「文件不存在」
- *          - JSON 解析失败                     → error
+ *          - JSON 解析失败                       → error
  *          - server 型：server 容器无该 key    → absent「未配置」
  *                      有该 key 且提供 bridge  → consistent / inconsistent（比对）
  *                      有该 key 且未提供 bridge → present「已配置」（仅存在性，
@@ -60,17 +80,19 @@ import {
  *                       数组不含               → absent「未使能」
  *          - dsh-manager 型：~/.dsh/mcp-manager.json 的 servers 数组按 name
  *            查找条目，语义与 server 型一致（见 dsh-manager.ts）
- * @param sftp   已打开的 SFTP 会话句柄
- * @param file   落点描述符
- * @param bridge 本次桥接定义；null 表示只做存在性判定、不比对（删除场景）
+ * @param io               落点文件 IO 适配器
+ * @param file             落点描述符
+ * @param bridge           本次启动定义；null 表示只做存在性判定、不比对（删除场景）
+ * @param definitionLabel  不一致说明中的「定义」称谓（本地启动定义 / 桥接定义）
  * @returns 状态读取结果（读文件本身的传输错误会抛出，由调用方处理）
  */
 export async function readTargetStatus(
-  sftp: SFTPWrapper,
+  io: TargetFileIO,
   file: TargetFile,
-  bridge: BridgeServer | null
+  bridge: BridgeServer | null,
+  definitionLabel: string
 ): Promise<StatusResult> {
-  const info = await sftpReadText(sftp, file.remotePath);
+  const info = await io.readText(file.remotePath);
   if (!info.exists) {
     return { status: "absent", detail: "文件不存在" };
   }
@@ -110,7 +132,7 @@ export async function readTargetStatus(
       }
       return {
         status: "inconsistent",
-        detail: "已配置但 command/args 与当前桥接定义不一致（将覆盖更新）",
+        detail: `已配置但 command/args 与当前${definitionLabel}不一致（将覆盖更新）`,
         existing,
       };
     }
@@ -138,14 +160,14 @@ export async function readTargetStatus(
  *          "无需改动"判定：移除方向上目标不存在（key / 数组值缺失）、enable 型
  *          写入方向上数组已含该值时返回 false，且不产生任何写入；server 型写入
  *          总是重写（顺带把格式与漂移的开关字段修正为本次定义）。
- * @param json    解析后的远端 JSON（原地修改）
- * @param file    落点描述符
+ * @param json    已解析的落点 JSON（原地修改）
+ * @param file    落点描述符（server / enable 型）
  * @param desired 期望状态
  * @returns 是否产生了实际改动
  */
 export function applyDesired(
   json: Record<string, unknown>,
-  file: TargetFile,
+  file: ServerTargetFile | EnableTargetFile,
   desired: DesiredState
 ): boolean {
   let changed = false;
@@ -201,23 +223,23 @@ export function applyDesired(
  *          3. 解析（JSON.parse / parseDshManagerDoc）
  *          4. 在内存文档上应用期望状态（applyDesired / applyDshManagerDesired）
  *          5. 序列化（2 空格缩进 + 尾换行）
- *          6. 写回远端；写失败用 .bak 回滚
- * @param sftp    已打开的 SFTP 会话句柄
+ *          6. 写回；写失败用 .bak 回滚
+ * @param io      落点文件 IO 适配器
  * @param file    落点描述符
  * @param desired 期望状态
  * @returns 是否实际写入了文件
  * @throws 读/写/解析失败时抛出（已尝试回滚）
  */
 export async function commitTargetFile(
-  sftp: SFTPWrapper,
+  io: TargetFileIO,
   file: TargetFile,
   desired: DesiredState
 ): Promise<boolean> {
   // 1. 备份
-  await sftpBackup(sftp, file.remotePath);
+  await io.backup(file.remotePath);
 
   // 2. 读取（不存在则当作空文档）
-  const info = await sftpReadText(sftp, file.remotePath);
+  const info = await io.readText(file.remotePath);
   const emptyContent = file.kind === "dsh-manager" ? "" : "{}";
   const rawContent = info.exists
     ? (info.content ?? emptyContent)
@@ -261,13 +283,13 @@ export async function commitTargetFile(
 
   // 6. 写回；失败用 .bak 回滚
   try {
-    await sftpWriteText(sftp, file.remotePath, newContent);
+    await io.writeText(file.remotePath, newContent);
   } catch (err) {
     // 回滚：若备份存在，恢复原文件内容
     try {
-      const bakInfo = await sftpReadText(sftp, file.remotePath + ".bak");
+      const bakInfo = await io.readText(file.remotePath + ".bak");
       if (bakInfo.exists && info.exists) {
-        await sftpWriteText(sftp, file.remotePath, bakInfo.content ?? "");
+        await io.writeText(file.remotePath, bakInfo.content ?? "");
       }
     } catch {
       // 回滚失败不掩盖原始写入错误

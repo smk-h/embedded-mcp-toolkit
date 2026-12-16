@@ -2,9 +2,9 @@
 
 ## 一、 功能定位
 
-`local-mcp-config` 命令解决的问题是：**在本机（Windows）其它项目目录里，让 AI 客户端（Claude Code / ZCode / opencode / DSH / CodeBuddy）直接使用 embedded-mcp-toolkit 的 MCP 服务**。
+`mcpcfg local` 命令解决的问题是：**在本机（Windows）其它项目目录里，让 AI 客户端（Claude Code / ZCode / opencode / DSH / CodeBuddy）直接使用 embedded-mcp-toolkit 的 MCP 服务**。
 
-本工具包的 MCP 服务依赖三样东西才能正确启动：启动入口（`bin/embedded-mcp-toolkit-cli.js`）、工作目录（必须锚定在工具包项目根，`.embedded/configs` 等相对路径才有意义）、一组环境变量（`DEVICE` / `BOARD_CONFIG_PATH` / `LOG_DIR` 等）。其它项目目录天然不满足后两项，`local-mcp-config` 用一个" bat 桥"把这三样全部打包：
+本工具包的 MCP 服务依赖三样东西才能正确启动：启动入口（`bin/embedded-mcp-toolkit-cli.js`）、工作目录（必须锚定在工具包项目根，`.embedded/configs` 等相对路径才有意义）、一组环境变量（`DEVICE` / `BOARD_CONFIG_PATH` / `LOG_DIR` 等）。其它项目目录天然不满足后两项，`mcpcfg local` 用一个" bat 桥"把这三样全部打包：
 
 ```text
 目标项目的 .mcp.json ──→ cmd /c <remote-start-mcp.bat 绝对路径>
@@ -27,7 +27,7 @@
 ### 2. 命令与交互
 
 ```shell
-embedded-mcp-toolkit local-mcp-config
+embedded-mcp-toolkit mcpcfg local
 # 源码仓库内: npm run cmd:local-mcp-config
 ```
 
@@ -43,7 +43,7 @@ embedded-mcp-toolkit local-mcp-config
 
 ### 3. 九类落点
 
-与 `remote-mcp-config` 共用同一张落点数据表（`src/cli/commands/remote-mcp-config/targets.ts` 的 `CLIENTS`），路径与容器结构两端一致，server 形态除 DSH 全局为直启 bat（dsh-smkit 管理的 `servers` 条目）外统一为 `cmd /c <bat>`：
+与 `mcpcfg remote` 共用同一张落点数据表（`src/cli/commands/mcpcfg/targets.ts` 的 `CLIENTS`），路径与容器结构两端一致，server 形态除 DSH 全局为直启 bat（dsh-smkit 管理的 `servers` 条目）外统一为 `cmd /c <bat>`：
 
 | 落点 | 文件 | server 形态 |
 |---|---|---|
@@ -62,15 +62,15 @@ embedded-mcp-toolkit local-mcp-config
 
 | 形态 | 命令 | 适用场景 |
 |---|---|---|
-| 本地 bat 桥（本文） | `local-mcp-config` | AI 客户端与工具包同在本机 Windows 的其它项目 |
-| 远程 SSH 桥 | `remote-mcp-config` | AI 客户端在远程 Linux，SSH 回本机（bat 同一个） |
+| 本地 bat 桥（本文） | `mcpcfg local` | AI 客户端与工具包同在本机 Windows 的其它项目 |
+| 远程 SSH 桥 | `mcpcfg remote` | AI 客户端在远程 Linux，SSH 回本机（bat 同一个） |
 | CNB 云容器 | `cnb` | AI 客户端在 CNB 受管容器，经 Cloudflare 隧道回本机 |
 
 三形态最终都汇聚到同一个 `remote-start-mcp.bat` / 同一个 MCP 进程，会话与日志统一收口在工具包项目内。
 
 ## 四、 注意事项
 
-（1）本命令仅适用于 Windows 本机（`cmd /c` 转发），远程场景请用 `remote-mcp-config`。
+（1）本命令仅适用于 Windows 本机（`cmd /c` 转发），远程场景请用 `mcpcfg remote`。
 
 （2）写入配置后需**重启对应客户端**才生效。
 

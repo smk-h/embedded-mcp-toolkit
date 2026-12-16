@@ -11,7 +11,7 @@
 | 命令 | 角色 | 权限要求 |
 | ---- | ---- | -------- |
 | `sshd-config` | Windows 当 SSH 服务器，让 Linux 免密登录 Windows | 需要管理员权限，自动 UAC 提权 |
-| `remote-mcp-config` | Windows 当 SSH 客户端，登录 Linux 写 MCP 桥接配置 | 普通权限，无平台限制 |
+| `mcpcfg remote` | Windows 当 SSH 客户端，登录 Linux 写 MCP 桥接配置 | 普通权限，无平台限制 |
 
 `sshd-config` 内部通过 PowerShell `Start-Process -Verb RunAs` 弹出 UAC 确认并新开管理员窗口重跑命令（实现见 [`src/cli/shared/platform.ts`](../../src/cli/shared/platform.ts)）。部分 Windows 环境下（组策略限制 UAC 提权、安全软件拦截、终端环境差异等），**提权后的新窗口会一闪而过**，命令无法继续，且此类问题无法在工具侧全部兼容。
 

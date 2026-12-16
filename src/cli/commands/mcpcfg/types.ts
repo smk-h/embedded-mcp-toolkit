@@ -5,15 +5,16 @@
  * Author     : sumu
  * Date       : 2026/09/25
  * Version    : x.x.x
- * Description: remote-mcp-config 命令的领域模型与常量
+ * Description: mcpcfg 命令（local / remote）共享的领域模型与常量
  *
  * 领域模型按"写什么 → 往哪写 → 怎么改 → 现状如何"一条线组织：
- *   - BridgeServer  （写什么）本次桥接定义，由 bridge.ts 构造，全命令唯一事实来源
+ *   - BridgeServer  （写什么）本次启动/桥接定义，由各子命令的 bridge.ts 构造
  *   - TargetFile    （往哪写）单个落点文件，判别联合：server 型写 server 对象、
- *                   enable 型操作使能数组；全部客户端的落点数据集中在 targets.ts
+ *                   enable 型操作使能数组、dsh-manager 型操作 DSH 全局状态文件；
+ *                   全部客户端的落点数据集中在 targets.ts
  *   - DesiredState  （怎么改）期望状态：写入 {present:true, bridge} 或移除
- *                   {present:false}，配置与删除共用同一套应用逻辑（files.ts）
- *   - StatusResult  （现状如何）单个落点当前与期望的比对结果（files.ts 判定）
+ *                   {present:false}，配置与删除共用同一套应用逻辑（file-ops.ts）
+ *   - StatusResult  （现状如何）单个落点当前与期望的比对结果（file-ops.ts 判定）
  * ======================================================
  */
 
@@ -22,10 +23,10 @@
 // ============================================================
 
 /**
- * @brief remote-mcp-config 命令的选项
- * @details 由 Commander 在 src/cli/index.ts 中解析命令行参数后传入。本期无命令行选项。
+ * @brief mcpcfg 子命令的选项
+ * @details 由 Commander 在 mcpcfg/index.ts 中解析命令行参数后传入。本期无命令行选项。
  */
-export type RemoteMcpConfigOptions = Record<string, never>;
+export type McpcfgOptions = Record<string, never>;
 
 /** @brief MCP server 固定 key 名（与 sshd-config 模板、项目 .mcp.json 一致） */
 export const SERVER_KEY = "embedded-board";
@@ -35,7 +36,7 @@ export const SSH_KEY_PATH = "~/.ssh/id_mcp_server";
 
 /** @brief 菜单选项：配置 MCP */
 export const MENU_CONFIGURE = "1";
-/** @brief 菜单选项：查看远端当前 MCP 配置状态（只读诊断） */
+/** @brief 菜单选项：查看当前 MCP 配置状态（只读诊断） */
 export const MENU_CHECK = "2";
 /** @brief 菜单选项：删除已配置的 MCP */
 export const MENU_REMOVE = "3";
@@ -57,7 +58,7 @@ export type MenuChoice =
  * @brief 客户端类型
  * @details claude / zcode / opencode / dsh / codebuddy。
  *          claude / opencode / codebuddy 支持全局与项目两级；
- *          zcode / dsh 本期仅项目级（dsh = DeepSeek Harness）。
+ *          dsh 支持全局与项目两级；zcode 仅项目级（dsh = DeepSeek Harness）。
  */
 export type McpClient = "claude" | "zcode" | "opencode" | "dsh" | "codebuddy";
 

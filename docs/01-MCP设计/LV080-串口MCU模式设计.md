@@ -166,7 +166,7 @@ open 阶段的完整交互时序（含 IAP→应用引导切换）：
 
 ### 1. 离线测试
 
-[`test/scripts/serial/mcu-exec-test.mjs`](../../test/scripts/serial/mcu-exec-test.mjs) 以 FakeShell 模拟"无回显固件 + 命令响应"输出流，覆盖：pattern 命中早于超时、无 pattern 时空输出等满超时、**快速应答后安静仍等满超时（防长命令截断的核心语义）**、持续心跳流等满超时、超时不发 Ctrl+C 契约、前置冲刷隔离、裸发送契约（无 marker/无 shell 语法追加）。另有 [`test/cli/local-mcp-config.mjs`](../../test/cli/local-mcp-config.mjs) 覆盖 local-mcp-config 命令的落点与配置生成。
+[`test/scripts/serial/mcu-exec-test.mjs`](../../test/scripts/serial/mcu-exec-test.mjs) 以 FakeShell 模拟"无回显固件 + 命令响应"输出流，覆盖：pattern 命中早于超时、无 pattern 时空输出等满超时、**快速应答后安静仍等满超时（防长命令截断的核心语义）**、持续心跳流等满超时、超时不发 Ctrl+C 契约、前置冲刷隔离、裸发送契约（无 marker/无 shell 语法追加）。另有 [`test/cli/local-mcp-config.mjs`](../../test/cli/local-mcp-config.mjs) 覆盖 mcpcfg local 命令的落点与配置生成。
 
 ### 2. 真板实测数据
 

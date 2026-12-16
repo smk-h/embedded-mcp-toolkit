@@ -7,7 +7,7 @@
  * Version    : x.x.x
  * Description: 写什么 —— 本地启动定义构造与 remote-start-mcp.bat 探测
  *
- * 与 remote-mcp-config 的 bridge.ts（ssh 桥接）对偶：
+ * 与 mcpcfg/remote/bridge.ts（ssh 桥接）对偶：
  *   - buildLocalBridge    构造本地启动定义 `cmd /c <bat 绝对路径>`；
  *     bat 自身锚定 cwd 并持有全部环境变量，是 env 的单一事实来源，
  *     因此生成的客户端配置不含 env 块（改 env 只改 bat 一处）。
@@ -22,7 +22,7 @@
 import { existsSync } from "fs";
 import { dirname, resolve } from "path";
 
-import type { BridgeServer } from "../remote-mcp-config/types.js";
+import type { BridgeServer } from "../types.js";
 
 /** @brief bat 文件名（由 init 命令生成在项目根，注释与 .mcp.json env 保持同步） */
 const BAT_NAME = "remote-start-mcp.bat";
@@ -59,7 +59,7 @@ export function buildLocalDshBridge(batPath: string): BridgeServer {
  *      <root>/node_modules/@smai-kit/.../bin/...），bat 在包根 = 入口上溯一级；
  *   2. 单文件 exe：argv[1] = exe 绝对路径，bat 可能与 exe 同目录（init 后
  *      用户复制的情况），存在则收录；
- *   3. 当前工作目录：从某个已 init 的项目根运行 CLI 时（remote-mcp-config
+ *   3. 当前工作目录：从某个已 init 的项目根运行 CLI 时（mcpcfg remote
  *      的既有先例，bridge.ts 用 cwd 拼 bat 路径）。
  * @param entryArg process.argv[1]（可能为相对路径，内部 resolve）
  * @param cwd      当前工作目录

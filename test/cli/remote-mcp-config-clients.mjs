@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * =====================================================
- * remote-mcp-config 客户端落点快照测试
+ * mcpcfg 客户端落点快照测试
  *
  * 锁住「每类客户端 × 每个配置范围」在远端写哪几个文件、server 对象长什么样，
  * 作为 targets.ts 落点数据表的安全网。覆盖：
@@ -21,8 +21,8 @@ import {
   CLIENTS,
   resolveTargets,
   supportedScopes,
-} from "../../out/cli/commands/remote-mcp-config/targets.js";
-import { buildBridgeServer } from "../../out/cli/commands/remote-mcp-config/bridge.js";
+} from "../../out/cli/commands/mcpcfg/targets.js";
+import { buildBridgeServer } from "../../out/cli/commands/mcpcfg/remote/bridge.js";
 import {
   ensureInArray,
   getContainerAtPath,
@@ -30,13 +30,13 @@ import {
   removeFromArray,
   removeServerAtPath,
   setServerAtPath,
-} from "../../out/cli/commands/remote-mcp-config/json-mutate.js";
+} from "../../out/cli/commands/mcpcfg/json-mutate.js";
 import {
   applyDshManagerDesired,
   createDshManagerState,
   parseDshManagerDoc,
   readDshManagerStatus,
-} from "../../out/cli/commands/remote-mcp-config/dsh-manager.js";
+} from "../../out/cli/commands/mcpcfg/dsh-manager.js";
 
 let failed = 0;
 const assert = (cond, msg) => {

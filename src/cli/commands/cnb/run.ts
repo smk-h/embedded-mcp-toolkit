@@ -11,7 +11,7 @@
  *   输入环境标识 → 确保隧道 → 本地生成密钥 → 推送私钥/写隧道 config →
  *   写 CodeBuddy MCP 配置 → 展示容器侧 ssh 命令 → 按 q 退出
  *
- * 与 sshd-config / remote-mcp-config 的菜单式命令不同，本命令是一次性线性流程
+ * 与 sshd-config / mcpcfg 的菜单式命令不同，本命令是一次性线性流程
  * （用户诉求即"输入地址后一路跑完"），故不设主菜单，收尾统一用 waitForQuit 等待。
  *
  * 依赖方向说明：复用 cloudflared 的隧道状态/启动（同一隧道域）、sshd-config 的

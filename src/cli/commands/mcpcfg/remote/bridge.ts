@@ -20,9 +20,9 @@
 
 import { select, isCancel } from "@clack/prompts";
 
-import { type BridgeServer, SSH_KEY_PATH } from "./types.js";
-import { buildSshBridgeArgs } from "../../shared/ssh-bridge.js";
-import { collectConnectionInfo } from "../../shared/cli-helpers.js";
+import { type BridgeServer, SSH_KEY_PATH } from "../types.js";
+import { buildSshBridgeArgs } from "../../../shared/ssh-bridge.js";
+import { collectConnectionInfo } from "../../../shared/cli-helpers.js";
 
 // ============================================================
 // Windows 端点

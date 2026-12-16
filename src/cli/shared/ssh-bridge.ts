@@ -13,7 +13,7 @@
  * 但并非所有落点都能自动跟着改，分两类，动手时两类都要过一遍：
  *
  * 【一】自动跟随（改本文件即生效，无需另外动）
- *   1. remote-mcp-config 的全部客户端落点（buildBridgeServer → buildSshBridgeArgs）
+ *   1. mcpcfg remote 的全部客户端落点（buildBridgeServer → buildSshBridgeArgs）
  *   2. sshd-config 菜单 [8] 生成的 Linux 端模板（buildSshBridgeArgs）
  *   3. cnb 容器侧 MCP 配置的 args（steps/mcp-config.ts → buildSshBridgeArgs）
  *   4. cnb 写入容器 ~/.ssh/config 的隧道段（steps/push-key.ts → sshKeepaliveConfigLines）
@@ -62,7 +62,7 @@ export const SSH_KEEPALIVE_COUNT_MAX = 3;
  * opencode / CodeBuddy / dsh）的掉线检测与自动重连才有即时、可靠的触发点。
  *
  * 这几项是 ssh 客户端自身的选项，与被拉起的是哪个 MCP 客户端无关，
- * 所以 remote-mcp-config 的全部落点、sshd-config 的 Linux 端模板、cnb 的容器
+ * 所以 mcpcfg remote 的全部落点、sshd-config 的 Linux 端模板、cnb 的容器
  * 配置共用同一份，值只在这里维护。
  */
 export const SSH_KEEPALIVE_ARGS: readonly string[] = [

@@ -9,7 +9,7 @@
 | 命令 | 角色 | 作用 |
 |------|------|------|
 | `sshd-config` | Windows 当 **SSH 服务器** | 让 Linux 免密登录进 Windows，搭好「桥」 |
-| `remote-mcp-config` | Windows 当 **SSH 客户端** | 登录 Linux 后在其上写 MCP 桥接配置 |
+| `mcpcfg remote` | Windows 当 **SSH 客户端** | 登录 Linux 后在其上写 MCP 桥接配置 |
 
 ### 1. 整体架构
 
@@ -20,7 +20,7 @@ MCP 本体始终运行在 **Windows 本地**（由 `remote-start-mcp.bat` 拉起
 一次完整的 MCP 环境配置通常分两步（对应架构图中两条链路：① 搭桥 + ② 写入桥接配置）：
 
 1. **先 `sshd-config` 搭桥**：让 Linux 能免密登录进 Windows（反向 SSH 桥）。
-2. **再 `remote-mcp-config` 写桥接配置**：把 `embedded-board` 这个桥接 server 按规范写入 Linux 端 Claude / ZCode / opencode / CodeBuddy 的配置文件。
+2. **再 `mcpcfg remote` 写桥接配置**：把 `embedded-board` 这个桥接 server 按规范写入 Linux 端 Claude / ZCode / opencode / CodeBuddy 的配置文件。
 
 ### 2. 适用场景
 
@@ -38,7 +38,7 @@ MCP 本体始终运行在 **Windows 本地**（由 `remote-start-mcp.bat` 拉起
 
 - 两个命令均在 **Windows** 上运行。
 - `sshd-config` **仅支持 Windows**，在 Linux / macOS 上运行会直接提示 `本命令仅支持 Windows` 并退出；且需要**管理员权限**（自动 UAC 提权），建议以管理员身份运行。
-- `remote-mcp-config` 在本机只做 SSH/SFTP 客户端操作，**不需要管理员权限**，不校验平台。
+- `mcpcfg remote` 在本机只做 SSH/SFTP 客户端操作，**不需要管理员权限**，不校验平台。
 - 支持的 Windows 版本：Windows 10 / 11 及对应的 Windows Server（需支持 OpenSSH Server）。
 
 ### 2. Node.js 与 npm
@@ -215,13 +215,13 @@ CNB 等临时容器环境每次重建都会生成新密钥对，新公钥经菜�
 
 ---
 
-## 四、 第二步：用 `remote-mcp-config` 写桥接配置
+## 四、 第二步：用 `mcpcfg remote` 写桥接配置
 
-`remote-mcp-config` 负责把「桥接配置」写到 Linux 端正确的位置：它登录 Linux、通过 SFTP 读写几个 JSON 配置文件，自动把 `embedded-board` 这个 MCP 桥接 server 写入 Claude 全局 / Claude 项目 / CodeBuddy 全局 / CodeBuddy 项目 / ZCode 项目 / DSH 全局 / DSH 项目 / opencode 全局 / opencode 项目。
+`mcpcfg remote` 负责把「桥接配置」写到 Linux 端正确的位置：它登录 Linux、通过 SFTP 读写几个 JSON 配置文件，自动把 `embedded-board` 这个 MCP 桥接 server 写入 Claude 全局 / Claude 项目 / CodeBuddy 全局 / CodeBuddy 项目 / ZCode 项目 / DSH 全局 / DSH 项目 / opencode 全局 / opencode 项目。
 
 ### 1. 命令能做什么（九类落点）
 
-`remote-mcp-config` 把 MCP 桥接 server（固定 key 名 `embedded-board`）写入 Linux 端的九类落点之一。**它的本质是「Windows 通过 SSH/SFTP 登录 Linux，读写 Linux 上几个配置文件」**。Linux 端不需要安装 node、不需要本工具包、不需要设备配置——MCP 本体始终由 Windows 的 `remote-start-mcp.bat` 启动。
+`mcpcfg remote` 把 MCP 桥接 server（固定 key 名 `embedded-board`）写入 Linux 端的九类落点之一。**它的本质是「Windows 通过 SSH/SFTP 登录 Linux，读写 Linux 上几个配置文件」**。Linux 端不需要安装 node、不需要本工具包、不需要设备配置——MCP 本体始终由 Windows 的 `remote-start-mcp.bat` 启动。
 
 #### 1.1 Claude 全局
 
@@ -314,7 +314,7 @@ opencode 支持全局与项目两级落点：
 在 Windows 上打开终端，在**初始化后的项目根目录**执行：
 
 ```bash
-embedded-mcp-toolkit remote-mcp-config
+embedded-mcp-toolkit mcpcfg remote
 ```
 
 命令启动后会交互收集连接信息，连接成功后再展示交互式主菜单。
@@ -426,9 +426,9 @@ ssh -i ~/.ssh/id_mcp_server <win_user>@<win_ip>
 
 在 Linux 端重启 Claude Code / CodeBuddy（或对应 MCP 客户端），即可通过 `embedded-board` 调用 Windows 上的 MCP 工具。
 
-> **模板的适用范围**：本模板写成 Claude 风格的 `mcpServers.embedded-board = { command, args }`。CodeBuddy 项目级读的是**同一个** `<项目根>/.mcp.json`，且 `remote-mcp-config` 的 CodeBuddy 项目级落点写出的 server 对象与之**逐字段一致**（同样不写 `type`，由客户端按含 `command` 自动推断为 `stdio`），因此这份模板对两个客户端通用。
+> **模板的适用范围**：本模板写成 Claude 风格的 `mcpServers.embedded-board = { command, args }`。CodeBuddy 项目级读的是**同一个** `<项目根>/.mcp.json`，且 `mcpcfg remote` 的 CodeBuddy 项目级落点写出的 server 对象与之**逐字段一致**（同样不写 `type`，由客户端按含 `command` 自动推断为 `stdio`），因此这份模板对两个客户端通用。
 
-> **可选进阶**：如需在 Linux 端做更精细的 MCP 桥接配置（如 Claude 全局 / 项目、CodeBuddy 全局 / 项目、ZCode 项目、DSH 项目、opencode 全局 / 项目落点），可配合使用 `remote-mcp-config`，它通过 SFTP 直接在 Linux 端写 `~/.claude.json`、`.mcp.json`、`~/.codebuddy/mcp.json`、`.zcode/config.json`、`.dsh/dshmm/mcp.json`、`~/.config/opencode/opencode.json`、`.opencode/opencode.json`。
+> **可选进阶**：如需在 Linux 端做更精细的 MCP 桥接配置（如 Claude 全局 / 项目、CodeBuddy 全局 / 项目、ZCode 项目、DSH 全局 / 项目、opencode 全局 / 项目落点），可配合使用 `mcpcfg remote`，它通过 SFTP 直接在 Linux 端写 `~/.claude.json`、`.mcp.json`、`~/.codebuddy/mcp.json`、`.zcode/config.json`、`~/.dsh/mcp-manager.json`、`.dsh/dshmm/mcp.json`、`~/.config/opencode/opencode.json`、`.opencode/opencode.json`。
 
 ---
 
@@ -439,11 +439,11 @@ ssh -i ~/.ssh/id_mcp_server <win_user>@<win_ip>
 ```
 1.  Windows 项目根目录执行 init              → 生成 remote-start-mcp.bat 与配置
 2.  Windows 执行 sshd-config 搭桥            → Linux 免密反向登录进 Windows
-3.  Windows 执行 remote-mcp-config           → 在 Linux 端写 Claude/CodeBuddy/ZCode/DSH/opencode 的 MCP 桥接配置
+3.  Windows 执行 mcpcfg remote              → 在 Linux 端写 Claude/CodeBuddy/ZCode/DSH/opencode 的 MCP 桥接配置
 4.  Linux 端重启对应 MCP 客户端              → 即可通过 embedded-board 调用 Windows 上的 MCP 工具
 ```
 
-第 3 步 `remote-mcp-config` 的八种落点按需选择其一（Claude 全局 / Claude 项目 / CodeBuddy 全局 / CodeBuddy 项目 / ZCode 项目 / DSH 项目 / opencode 全局 / opencode 项目），可重复执行对不同落点或不同项目写入。
+第 3 步 `mcpcfg remote` 的九种落点按需选择其一（Claude 全局 / Claude 项目 / CodeBuddy 全局 / CodeBuddy 项目 / ZCode 项目 / DSH 全局 / DSH 项目 / opencode 全局 / opencode 项目），可重复执行对不同落点或不同项目写入。
 
 ---
 

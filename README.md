@@ -171,7 +171,7 @@ claude
 | [U-Boot 正则配置指南](./docs/01-MCP设计/LV070-U-Boot正则配置指南.md) | `serial.uboot` 提示符识别的正则适配 |
 | [DTR/RTS 线序与 STM32 ISP 模式](./docs/01-MCP设计/LV075-DTR-RTS线序与STM32-ISP模式.md) | 单片机线序诊断、进 ISP 与救砖 |
 | [Linux 远程连接 Windows MCP](./docs/02-部署与远程/LV005-Linux远程连接Windows%20MCP配置指南.md) | 跨机部署的 SSH 桥接配置 |
-| [本地 MCP 配置](./docs/02-部署与远程/LV045-本地MCP配置.md) | `local-mcp-config` 在其它项目目录复用本 MCP |
+| [本地 MCP 配置](./docs/02-部署与远程/LV045-本地MCP配置.md) | `mcpcfg local` 在其它项目目录复用本 MCP |
 | [exe 打包指南](./docs/02-部署与远程/LV040-exe打包指南.md) | 单文件 exe 打包与分发 |
 
 > 上表前两篇同叫"超时"，但层级不同：**LV025 管「客户端等多久就判失败」**（`tools/call` 往返时长，由 MCP Client 决定）；**LV095 管「服务端何时认为一条命令跑完了」**（提示符检测 + 常驻命令采样/兜底超时，由工具内部决定）。排查"请求超时"看前者，排查"命令被提前中断/迟迟不返回"看后者。

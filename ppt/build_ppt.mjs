@@ -1107,7 +1107,7 @@ function arrowD(s, x, y, len) {
   s.addTable([
     [c("命令", hdr), c("跑在哪", hdr), c("角色", hdr), c("职责", hdr)],
     [cmd("sshd-config"), c("Windows"), c("Windows 当 SSH server"), c("装 OpenSSH Server、生成密钥对、配 authorized_keys、生成 Linux 端 .mcp.json 模板")],
-    [cmd("remote-mcp-config"), c("Windows"), c("Windows 当 SSH 客户端"), c("从 Windows 登录 Linux，把桥接 server 写入 Claude / ZCode / opencode 配置文件")],
+    [cmd("mcpcfg remote"), c("Windows"), c("Windows 当 SSH 客户端"), c("从 Windows 登录 Linux，把桥接 server 写入 Claude / ZCode / opencode 配置文件")],
   ], {
     x: M, y: 1.7, w: CW, colW: [2.5, 1.7, 3.0, 4.89],
     rowH: [0.48, 0.92, 0.92],
@@ -1124,7 +1124,7 @@ function arrowD(s, x, y, len) {
   card(s, M, 5.5, CW, 0.92, ACCENT_LT);
   s.addText("本地 / 远程共用同一个 remote-start-mcp.bat launcher：锚定 cwd + 设 5 个 env + stdio 启动——双击或被 ssh 拉起，跑的是同一进程、同一份配置", T({ x: M + 0.32, y: 5.5, w: CW - 0.64, h: 0.92, fontSize: 13.5, bold: true, color: PRIMARY, valign: "middle", margin: 0 }));
 
-  s.addText("推荐顺序：init → sshd-config 搭桥 → remote-mcp-config 写配置 → Linux 端重启客户端生效", T({ x: M, y: 6.62, w: CW, h: 0.32, fontSize: 12.5, color: MUTED, margin: 0 }));
+  s.addText("推荐顺序：init → sshd-config 搭桥 → mcpcfg remote 写配置 → Linux 端重启客户端生效", T({ x: M, y: 6.62, w: CW, h: 0.32, fontSize: 12.5, color: MUTED, margin: 0 }));
 }
 
 /* ============ S33 (PART 06) 怎么选：推荐结论 ============ */

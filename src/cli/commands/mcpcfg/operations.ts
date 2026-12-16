@@ -3,21 +3,23 @@
  * Copyright © sumu. 2022-present. Tech. Co., Ltd. All rights reserved.
  * File name  : operations.ts
  * Author     : sumu
- * Date       : 2026/09/25
+ * Date       : 2026/12/16
  * Version    : x.x.x
  * Description: 业务流程 —— 落点路由交互与配置 / 删除 / 只读诊断三个菜单动作
  *
- * askTarget 负责交互式路由（选客户端 → 选范围 → 解析落点，落点数据来自
- * targets.ts）；三个动作共用同一骨架：采集输入 → 展示现状 → 确认 → 应用 → 回显，
- * 差异只在期望状态：
+ * 两个子命令（local / remote）共用同一套骨架，差异由 McpcfgSession 注入：
+ *   - io           落点文件读写适配（本地 fs / 远端 SFTP）
+ *   - resolveCtx   落点解析上下文（家目录 / 项目路径交互）
+ *   - buildBridge  按落点构造本次启动定义（本地 cmd / bat 直启、远端 ssh 桥接）
+ *   - 文案与前置钩子（远端采集 Windows 端点、本地展示 bat 路径/启动方式）
+ * 三个动作的期望状态差异：
  *   - 配置：{ present: true, bridge }，写入前做一致性比对，读取异常即中止
- *   - 删除：{ present: false }，不做一致性比对（只按 key 名移除），不依赖本机端点
+ *   - 删除：{ present: false }，不做一致性比对（只按 key 名移除）
  *   - 诊断：只展示现状，不应用任何改动
  * ======================================================
  */
 
-import { type Client, type SFTPWrapper } from "ssh2";
-import { select, isCancel, log, confirm, text } from "@clack/prompts";
+import { confirm, isCancel, log, select } from "@clack/prompts";
 
 import {
   type BridgeServer,
@@ -28,7 +30,11 @@ import {
   type Target,
   type TargetFile,
 } from "./types.js";
-import { commitTargetFile, readTargetStatus } from "./file-ops.js";
+import {
+  type TargetFileIO,
+  commitTargetFile,
+  readTargetStatus,
+} from "./file-ops.js";
 import {
   CLIENTS,
   CLIENT_ENTRIES,
@@ -36,9 +42,7 @@ import {
   supportedScopes,
   type ClientSpec,
 } from "./targets.js";
-import { buildBridgeServer, collectWindowsEndpoint } from "./bridge.js";
 import { logDetail } from "../../shared/cli-helpers.js";
-import { sshExec } from "../../shared/ssh.js";
 
 // ============================================================
 // 落点路由交互
@@ -46,45 +50,6 @@ import { sshExec } from "../../shared/ssh.js";
 
 /** @brief 项目范围在范围菜单中的固定文案 */
 const PROJECT_SCOPE_LABEL = "项目（指定项目路径）";
-
-/**
- * @brief 获取远端家目录绝对路径（展开 ~）
- * @details SFTP 不识别 ~，需先通过 ssh exec 取远端 $HOME。结果去空白。
- * @param client 已连接的 ssh2 Client
- * @throws 获取失败时抛出
- */
-async function getRemoteHome(client: Client): Promise<string> {
-  const home = await sshExec(client, "echo $HOME");
-  return home.replace(/\s+/g, "");
-}
-
-/**
- * @brief 交互式输入远端项目绝对路径
- * @returns 项目绝对路径；用户取消或为空返回 null
- */
-async function askProjectPath(): Promise<string | null> {
-  const projRaw = await text({
-    message: "项目绝对路径（远端 Linux）",
-    placeholder: "如 /home/sumu/my-project",
-  });
-  if (isCancel(projRaw)) {
-    logDetail("    已取消");
-    return null;
-  }
-  const projectPath = projRaw.trim();
-  if (!projectPath) {
-    logDetail("    项目路径为空");
-    return null;
-  }
-  return projectPath;
-}
-
-/**
- * @brief 构造落点解析上下文（targets.resolveTarget 的家目录/项目路径来源）
- */
-function makeResolveCtx(client: Client): ResolveCtx {
-  return { getHome: () => getRemoteHome(client), askProjectPath };
-}
 
 /**
  * @brief 交互式选择客户端类型
@@ -107,7 +72,7 @@ async function selectClient(): Promise<[McpClient, ClientSpec] | null> {
 
 /**
  * @brief 交互式解析配置范围
- * @details 单范围客户端（如 zcode / dsh）不询问，直接采用该范围。
+ * @details 单范围客户端（如 zcode）不询问，直接采用该范围。
  * @returns 选中的范围；用户取消返回 null
  */
 async function selectScope(spec: ClientSpec): Promise<Scope | null> {
@@ -134,13 +99,14 @@ async function selectScope(spec: ClientSpec): Promise<Scope | null> {
 
 /**
  * @brief 交互式选择客户端类型与配置范围，解析出本次要写的落点
- * @details 流程：选客户端 → 解析范围 → 展开落点模板。
+ * @details 流程：选客户端 → 解析范围 → 展开落点模板（~ 取 resolveCtx.getHome）。
  *          各客户端的落点与 server 形态见 targets.ts 的 CLIENTS 数据表。
- * @param client 已连接的 ssh2 Client（用于展开 ~）
+ * @param resolveCtx 落点解析上下文（家目录 / 项目路径来源）
  * @returns 配置目标；用户取消返回 null
- * @throws 获取远端家目录失败时抛出
  */
-export async function askTarget(client: Client): Promise<Target | null> {
+export async function askTarget(
+  resolveCtx: ResolveCtx
+): Promise<Target | null> {
   const picked = await selectClient();
   if (!picked) return null;
   const [clientId, spec] = picked;
@@ -148,7 +114,7 @@ export async function askTarget(client: Client): Promise<Target | null> {
   const scope = await selectScope(spec);
   if (!scope) return null;
 
-  const files = await resolveTargets(makeResolveCtx(client), clientId, scope);
+  const files = await resolveTargets(resolveCtx, clientId, scope);
   if (!files) return null;
 
   return { client: clientId, files };
@@ -170,15 +136,17 @@ function compactServer(existing: Record<string, unknown>): string {
 
 /**
  * @brief 逐落点展示当前状态
- * @param sftp   已打开的 SFTP 会话句柄
- * @param files  落点列表
- * @param bridge 桥接定义；null 表示只展示存在性、不比对（删除场景）
+ * @param io              落点文件 IO 适配器
+ * @param files           落点列表
+ * @param bridge          本次启动定义；null 表示只展示存在性、不比对（删除场景）
+ * @param definitionLabel 不一致说明中的「定义」称谓
  * @returns 是否存在状态读取错误（配置流程据此中止）
  */
 async function reportCurrentStatus(
-  sftp: SFTPWrapper,
+  io: TargetFileIO,
   files: TargetFile[],
-  bridge: BridgeServer | null
+  bridge: BridgeServer | null,
+  definitionLabel: string
 ): Promise<boolean> {
   log.info("当前状态");
   let hasError = false;
@@ -186,7 +154,7 @@ async function reportCurrentStatus(
     logDetail(`    [${file.label}]`);
     logDetail(`        路径: ${file.remotePath}`);
     try {
-      const state = await readTargetStatus(sftp, file, bridge);
+      const state = await readTargetStatus(io, file, bridge, definitionLabel);
       logDetail(`        状态: ${state.detail}`);
       if (state.existing) {
         logDetail(`        现有: ${compactServer(state.existing)}`);
@@ -211,14 +179,14 @@ interface CommitVerbs {
  * @details 单落点失败不中断其余落点（多个落点部分成功时保留成功部分）。
  */
 async function commitAndReport(
-  sftp: SFTPWrapper,
+  io: TargetFileIO,
   files: TargetFile[],
   desired: DesiredState,
   verbs: CommitVerbs
 ): Promise<void> {
   for (const file of files) {
     try {
-      const written = await commitTargetFile(sftp, file, desired);
+      const written = await commitTargetFile(io, file, desired);
       logDetail(
         `    [${file.label}] ${written ? verbs.ok : verbs.skip}: ${file.remotePath}`
       );
@@ -229,44 +197,65 @@ async function commitAndReport(
 }
 
 // ============================================================
-// 三个菜单动作
+// 子命令会话与三个菜单动作
 // ============================================================
 
 /**
- * @brief 配置 MCP（主菜单 1）
- * @details 采集本机端点 → 路由落点 → 展示状态 → 确认 → 写入 → 回显。
- * @param client 已连接的 ssh2 Client
+ * @brief mcpcfg 子命令运行期会话
+ * @details 把两个子命令的差异（IO、落点解析上下文、启动定义构造、文案）收敛到
+ *          本接口，配置/查看/删除三个菜单动作与落点路由由本文件统一实现。
  */
-export async function doConfigure(
-  client: Client,
-  sftp: SFTPWrapper
-): Promise<void> {
-  log.info("配置 MCP 桥接 ...");
+export interface McpcfgSession {
+  /** 落点文件读写适配（本地 fs / 远端 SFTP） */
+  io: TargetFileIO;
+  /** 落点解析上下文（家目录 / 项目路径） */
+  resolveCtx: ResolveCtx;
+  /** 状态不一致说明中的「定义」称谓（本地启动定义 / 桥接定义） */
+  definitionLabel: string;
+  /** 配置动作前置准备（选落点前；返回 false 表示中止，如远端无可用 IP） */
+  beforeConfigure?(): Promise<boolean>;
+  /** 只读诊断前置准备（选落点前；远端采集端点，失败允许占位兜底） */
+  beforeCheck?(): Promise<void>;
+  /** 按已选落点构造本次启动定义 */
+  buildBridge(target: Target): BridgeServer;
+  /** 配置动作中、构造 bridge 后展示本次启动信息（本地 bat 路径 / 启动方式） */
+  announceConfigure?(target: Target, bridge: BridgeServer): void;
+  /** 动作日志文案 */
+  texts: {
+    configure: string;
+    check: string;
+    remove: string;
+    written: string;
+  };
+}
 
-  // 采集本机端点（无可用 IP 或多 IP 用户取消则中止）
-  const endpoint = await collectWindowsEndpoint();
-  if (!endpoint) {
-    logDetail("    未检测到本机可用 IPv4 地址，无法生成桥接配置");
-    logDetail("    请确认网络连接正常后重试");
+/**
+ * @brief 配置 MCP（主菜单 1）
+ * @details 前置准备 → 路由落点 → 构造启动定义 → 展示状态 → 确认 → 写入 → 回显。
+ */
+export async function runConfigure(session: McpcfgSession): Promise<void> {
+  log.info(session.texts.configure);
+  if (session.beforeConfigure && !(await session.beforeConfigure())) {
     return;
   }
-  logDetail(`    Windows 用户名: ${endpoint.sshUser}`);
-  logDetail(`    Windows 主 IP: ${endpoint.primaryIp}`);
-  logDetail(`    bat 路径:      ${endpoint.batPath}`);
 
   // 路由落点
-  const target = await askTarget(client);
+  const target = await askTarget(session.resolveCtx);
   if (!target) return;
 
-  // 本次桥接定义（与落点无关，构造一次供状态比对、写入与回显共用）
-  const bridge = buildBridgeServer(
-    endpoint.sshUser,
-    endpoint.primaryIp,
-    endpoint.batPath
-  );
+  // 本次启动定义（与落点相关：本地 DSH 全局直启 bat，其余 cmd /c；远端 ssh 桥接）
+  const bridge = session.buildBridge(target);
+  session.announceConfigure?.(target, bridge);
 
   // 展示各落点当前状态；任一落点读取异常则中止（避免对未知现状盲目覆盖）
-  if (await reportCurrentStatus(sftp, target.files, bridge)) {
+  if (
+    await reportCurrentStatus(
+      session.io,
+      target.files,
+      bridge,
+      session.definitionLabel
+    )
+  ) {
     logDetail("    存在状态读取异常，已中止");
     return;
   }
@@ -286,14 +275,14 @@ export async function doConfigure(
   // 写入各落点
   log.info("写入配置 ...");
   await commitAndReport(
-    sftp,
+    session.io,
     target.files,
     { present: true, bridge },
     { ok: "已写入", skip: "无需改动", fail: "写入失败" }
   );
 
   // 回显最终关键字段
-  log.info("写入的桥接定义");
+  log.info(session.texts.written);
   const firstServer = target.files.find(
     (file) => file.kind === "server" || file.kind === "dsh-manager"
   );
@@ -308,22 +297,23 @@ export async function doConfigure(
 
 /**
  * @brief 删除已配置的 MCP（主菜单 3）
- * @details 路由落点 → 展示存在性 → 确认 → 从各文件移除 embedded-board → 回显。
+ * @details 路由落点 → 展示存在性 → 确认 → 从落点移除 embedded-board → 回显。
  *          删除只关心"是否已配置"（不传 bridge、不做一致性比对）；文件不存在或
  *          无该项时提示"无需删除"而非报错。
- * @param client 已连接的 ssh2 Client
  */
-export async function doRemove(
-  client: Client,
-  sftp: SFTPWrapper
-): Promise<void> {
-  log.info("删除 MCP 桥接配置 ...");
+export async function runRemove(session: McpcfgSession): Promise<void> {
+  log.info(session.texts.remove);
 
-  const target = await askTarget(client);
+  const target = await askTarget(session.resolveCtx);
   if (!target) return;
 
   // 展示现状（bridge 传 null：仅存在性，不做一致性比对）
-  await reportCurrentStatus(sftp, target.files, null);
+  await reportCurrentStatus(
+    session.io,
+    target.files,
+    null,
+    session.definitionLabel
+  );
 
   // 确认（默认不删，防误触）
   const ok = await confirm({
@@ -339,7 +329,7 @@ export async function doRemove(
 
   log.info("移除配置 ...");
   await commitAndReport(
-    sftp,
+    session.io,
     target.files,
     { present: false },
     { ok: "已移除", skip: "无需删除（未配置）", fail: "删除失败" }
@@ -349,26 +339,23 @@ export async function doRemove(
 
 /**
  * @brief 只读诊断：查看目标落点状态（主菜单 2）
- * @details 路由落点后只读取并展示状态，不修改任何文件。诊断允许无可用 IP
- *          （仅展示不写入），用占位端点构造桥接定义，比对结果自然为不一致。
- * @param client 已连接的 ssh2 Client
+ * @details 路由落点后只读取并展示状态，不修改任何文件。
  */
-export async function doCheckStatus(
-  client: Client,
-  sftp: SFTPWrapper
-): Promise<void> {
-  log.info("查看远端 MCP 配置状态（只读诊断）");
+export async function runCheckStatus(session: McpcfgSession): Promise<void> {
+  log.info(session.texts.check);
+  if (session.beforeCheck) {
+    await session.beforeCheck();
+  }
 
-  const endpoint = await collectWindowsEndpoint();
-  const bridge = buildBridgeServer(
-    endpoint?.sshUser ?? "(unknown)",
-    endpoint?.primaryIp ?? "(unknown)",
-    endpoint?.batPath ?? "(unknown)"
-  );
-
-  const target = await askTarget(client);
+  const target = await askTarget(session.resolveCtx);
   if (!target) return;
 
-  await reportCurrentStatus(sftp, target.files, bridge);
+  const bridge = session.buildBridge(target);
+  await reportCurrentStatus(
+    session.io,
+    target.files,
+    bridge,
+    session.definitionLabel
+  );
   logDetail("    提示: 仅展示状态，未修改任何文件");
 }
