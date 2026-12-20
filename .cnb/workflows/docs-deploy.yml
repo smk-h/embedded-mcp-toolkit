@@ -1,0 +1,56 @@
+# 文档站点自动部署流水线
+# 当 main 分支 push 的提交记录中含有 [deploy] 时触发：
+# 编译 docs/ 下的 VitePress 文档，并将静态产物整体覆盖推送到 GitHub 仓库的 gh-pages 分支（GitHub Pages 数据源）
+# 源码本身由 .cnb.yml 中的 git-sync 同步到 GitHub，gh-pages 只存在于 GitHub 侧，不会被同步覆盖
+
+main:
+  push:
+    - name: docs-deploy
+      docker:
+        image: node:22
+      stages:
+        - name: node和npm版本
+          if: |
+            case "$CNB_COMMIT_MESSAGE" in *"[deploy]"* ) true ;; * ) false ;; esac
+          script: |
+            echo "Node.js 版本: $(node -v)"
+            echo "npm 版本: $(npm -v)"
+
+        - name: 安装依赖
+          if: |
+            case "$CNB_COMMIT_MESSAGE" in *"[deploy]"* ) true ;; * ) false ;; esac
+          script: |
+            cd docs
+            npm config set registry https://registry.npmmirror.com
+            npm ci
+
+        - name: 构建文档
+          if: |
+            case "$CNB_COMMIT_MESSAGE" in *"[deploy]"* ) true ;; * ) false ;; esac
+          script: |
+            cd docs
+            npm run docs:build
+
+        - name: 部署到 GitHub Pages
+          if: |
+            case "$CNB_COMMIT_MESSAGE" in *"[deploy]"* ) true ;; * ) false ;; esac
+          imports: https://cnb.cool/sumu.k/secret-key/-/blob/main/access-token.yml
+          script: |
+            # 本仓库为公开仓库：先关闭命令回显，避免下方 URL 中的令牌被打印到构建日志
+            set +x
+            set -e
+            git config --global user.name "cnb"
+            git config --global user.email "2038035593@qq.com"
+
+            # 在构建产物目录初始化全新仓库：每次部署只有单个提交，强推后整站覆盖，已删除的文档不会残留
+            cd docs/.vitepress/dist
+            # 清掉可能残留的仓库元数据（VitePress 构建不会删除产物目录里的 .git）
+            rm -rf .git
+            # 跳过 Jekyll 处理，GitHub Pages 直接发布静态文件
+            touch .nojekyll
+            git init
+            git add .
+            git commit -m "deploy docs to GitHub Pages from cnb ${CNB_COMMIT_SHORT}"
+            git branch -M gh-pages
+            git remote add origin "https://${GITHUB_CNB_SYNC}@github.com/smk-h/embedded-mcp-toolkit.git"
+            git push -f origin gh-pages
