@@ -6,6 +6,7 @@ import HeroTintPlate from './components/HeroTintPlate.vue'
 import Breadcrumb from './components/Breadcrumb.vue'
 import SidebarToggle from './components/SidebarToggle.vue'
 import BackToTop from './components/BackToTop.vue'
+import ClickFireworks from './components/ClickFireworks.vue'
 
 const VitePressLayout = DefaultTheme.Layout
 const { frontmatter } = useData()
@@ -164,5 +165,6 @@ onBeforeUnmount(() => {
         <BackToTop />
       </template>
     </VitePressLayout>
+    <ClickFireworks />
   </div>
 </template>
