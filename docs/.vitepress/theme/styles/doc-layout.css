@@ -35,7 +35,7 @@
   }
 }
 
-.cnb-app .VPDoc .content {
+.cnb-app .VPDoc .container > .content {
   padding: 0 32px 128px;
 }
 

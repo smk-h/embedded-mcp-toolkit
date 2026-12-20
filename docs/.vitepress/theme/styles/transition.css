@@ -1,0 +1,21 @@
+/* ==========================================================================
+   文档切换过渡（对齐 CNB fade-slide-y 效果）
+   ========================================================================== */
+
+.cnb-app .fade-slide-y-enter-active {
+  transition-property: opacity, transform;
+  transition: all 0.24s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  will-change: opacity, transform;
+}
+
+.cnb-app .fade-slide-y-leave-active {
+  transition-property: opacity, transform;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  will-change: opacity, transform;
+}
+
+.cnb-app .fade-slide-y-enter-from,
+.cnb-app .fade-slide-y-leave-to {
+  opacity: 0;
+  transform: translateY(10px);
+}
