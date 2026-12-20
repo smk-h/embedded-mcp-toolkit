@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitepress'
 
 const repoUrl = 'https://github.com/smk-h/embedded-mcp-toolkit'
@@ -7,8 +8,13 @@ export default defineConfig({
   title: 'Embedded MCP Toolkit',
   description: '基于 MCP 协议的嵌入式 Linux / Android 设备远程管理工具（SSH、串口、ADB）',
   lang: 'zh-CN',
+  srcDir: 'sdoc',
   base,
   ignoreDeadLinks: true,
+
+  vite: {
+    publicDir: fileURLToPath(new URL('../public', import.meta.url)),
+  },
 
   head: [['link', { rel: 'icon', href: `${base}logo.svg` }]],
 
