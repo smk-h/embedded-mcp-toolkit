@@ -6,8 +6,8 @@ hero:
   text: 嵌入式设备远程管理 MCP 服务
   tagline: 通过 MCP 协议统一管理串口、SSH、ADB 设备，让 AI 编程助手直接操作真实硬件。
   image:
-    src: /logo.svg
-    alt: Embedded MCP Toolkit
+    src: /hero.svg
+    alt: Embedded MCP Toolkit 架构示意
   actions:
     - theme: brand
       text: 开始使用
@@ -39,31 +39,6 @@ features:
     title: 跨平台部署方案
     details: 提供反向隧道、Cloudflare 命名隧道、CNB 云环境、exe 打包等多种远程接入方案。
 ---
-
-## 文档导航
-
-### 01 · MCP 设计
-
-- [项目简介](/01-MCP设计/LV005-项目简介)
-- [无状态架构演进](/01-MCP设计/LV010-无状态架构演进)
-- [交互式会话命令分析](/01-MCP设计/LV015-交互式会话命令分析)
-- [会话管理](/01-MCP设计/LV020-会话管理)
-- [工具超时机制](/01-MCP设计/LV025-工具超时机制)
-- [exec 超时机制](/01-MCP设计/LV095-exec超时机制)
-
-### 02 · 部署与远程
-
-- [Linux 远程连接 Windows MCP 配置指南](/02-部署与远程/LV005-Linux远程连接Windows%20MCP配置指南)
-- [sshd-config 手动配置](/02-部署与远程/LV010-sshd-config手动配置)
-- [公网反向隧道跨机部署方案](/02-部署与远程/LV015-公网反向隧道跨机部署方案)
-- [本地 MCP 配置](/02-部署与远程/LV045-本地MCP配置)
-- [exe 打包指南](/02-部署与远程/LV040-exe打包指南)
-
-### 03 · 使用指南
-
-- [配置指南](/03-使用指南/LV005-配置指南)
-- [工具参考](/03-使用指南/LV010-工具参考)
-- [常见问题](/03-使用指南/LV020-常见问题)
 
 ## 本地开发
 

@@ -1,0 +1,46 @@
+@media (min-width: 960px) {
+  .VPHero .main {
+    max-width: 600px;
+  }
+
+  .VPHero .name,
+  .VPHero .text {
+    max-width: none;
+    white-space: nowrap;
+    font-size: clamp(2.25rem, 2.9vw, 2.5rem);
+    line-height: 1.2;
+  }
+
+  .VPHero .tagline {
+    max-width: 520px;
+    font-size: 20px;
+    line-height: 1.7;
+  }
+
+  .VPHero .image {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+  }
+
+  .VPHero .image-container {
+    width: 100%;
+    height: auto;
+    transform: none;
+  }
+
+  .VPHero .image-container .image-bg {
+    width: 360px;
+    height: 360px;
+  }
+
+  .VPHero .image-container .image-src {
+    position: static;
+    transform: none;
+    width: min(100%, 460px);
+    max-width: 460px;
+    max-height: none;
+    height: auto;
+  }
+}
