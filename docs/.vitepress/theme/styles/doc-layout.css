@@ -1,0 +1,234 @@
+/* ==========================================================================
+   文档页：左右侧栏与正文
+   ========================================================================== */
+
+.cnb-app .VPContent.has-sidebar {
+  transition: padding-left 0.25s ease;
+}
+
+.cnb-app .VPDoc {
+  padding: 48px 32px 0;
+}
+
+@media (min-width: 1440px) {
+  .cnb-app .VPDoc.has-aside .content-container {
+    max-width: 788px;
+  }
+}
+
+@media (min-width: 1600px) {
+  .cnb-app .VPDoc.has-aside .content-container {
+    max-width: 988px;
+  }
+
+  .cnb-app .VPDoc.has-aside .aside {
+    max-width: 356px;
+  }
+
+  .cnb-app .VPDoc.has-aside .aside-container,
+  .cnb-app .VPDoc.has-aside .aside-curtain {
+    width: 324px;
+  }
+
+  .cnb-app .VPDocAsideOutline .outline-link {
+    white-space: normal;
+  }
+}
+
+.cnb-app .VPDoc .content {
+  padding: 0 32px 128px;
+}
+
+.cnb-app .VPDoc .container {
+  margin: 0 auto;
+}
+
+/* 左侧导航栏 */
+.cnb-app .VPSidebar {
+  background-color: var(--vp-sidebar-bg-color);
+  scrollbar-width: thin;
+  transition: opacity 0.25s ease, visibility 0.25s ease,
+    transform 0.5s cubic-bezier(0.19, 1, 0.22, 1);
+  will-change: transform;
+}
+
+@media (min-width: 960px) {
+  :root {
+    --vp-sidebar-width: clamp(272px, 15vw, 320px);
+  }
+
+  .cnb-app .VPDoc .container {
+    width: calc(var(--cnb-vw, 100vw) - var(--vp-sidebar-width) - 64px);
+    max-width: 1364px;
+    margin-right: auto;
+    margin-left: auto;
+  }
+
+  .cnb-app .VPSidebar {
+    width: var(--vp-sidebar-width);
+    max-width: 100%;
+    padding-right: 32px;
+    padding-left: 32px;
+  }
+
+  .cnb-app .VPNavBar.has-sidebar .container > .title {
+    box-sizing: border-box;
+    padding: 0 32px;
+    width: var(--vp-sidebar-width);
+  }
+
+  .cnb-app .VPNavBar.has-sidebar .VPNavBarTitle {
+    width: 100%;
+  }
+
+  .cnb-app .VPNavBar.has-sidebar .VPNavBarTitle .title {
+    width: 100%;
+    padding: 0;
+  }
+
+  .cnb-app .VPNavBar.has-sidebar .content {
+    padding-right: 32px;
+    padding-left: var(--vp-sidebar-width);
+  }
+
+  .cnb-app .VPNavBar.has-sidebar .divider {
+    padding-left: var(--vp-sidebar-width);
+  }
+
+  .cnb-app .VPContent.has-sidebar {
+    padding-right: 0;
+    padding-left: var(--vp-sidebar-width);
+  }
+}
+
+.cnb-app .VPSidebar .VPSidebarItem.level-0 {
+  padding-bottom: 24px;
+}
+
+.cnb-app .VPSidebar .VPSidebarItem.level-0 > .item .text {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--vp-c-text-1);
+}
+
+.cnb-app .VPSidebar .VPSidebarItem.level-1 .text,
+.cnb-app .VPSidebar .VPSidebarItem.level-2 .text {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 24px;
+  color: var(--vp-c-text-2);
+  transition: color 0.25s ease;
+}
+
+.cnb-app .VPSidebar .VPSidebarItem.level-1.is-link > .item > .link:hover .text,
+.cnb-app .VPSidebar .VPSidebarItem.level-2.is-link > .item > .link:hover .text {
+  color: var(--vp-c-brand-1);
+}
+
+.cnb-app .VPSidebar .VPSidebarItem.level-0.has-active > .item > .text,
+.cnb-app .VPSidebar .VPSidebarItem.level-0.has-active > .item > .link > .text {
+  color: var(--vp-c-text-1);
+}
+
+.cnb-app .VPSidebar .VPSidebarItem.level-1.is-active > .item > .link > .text,
+.cnb-app .VPSidebar .VPSidebarItem.level-2.is-active > .item > .link > .text {
+  font-weight: 500;
+  color: var(--vp-c-brand-1);
+}
+
+.cnb-app .VPSidebar .VPSidebarItem .indicator {
+  width: 1px;
+  border-radius: 0;
+  background-color: transparent;
+  transition: background-color 0.25s ease;
+}
+
+.cnb-app .VPSidebar .VPSidebarItem.level-1.is-active > .item > .indicator,
+.cnb-app .VPSidebar .VPSidebarItem.level-2.is-active > .item > .indicator {
+  width: 2px;
+  background-color: var(--vp-c-brand-1);
+}
+
+.cnb-app .VPSidebar .VPSidebarItem .caret {
+  color: var(--vp-c-text-3);
+  transition: color 0.25s ease;
+}
+
+.cnb-app .VPSidebar .VPSidebarItem .caret:hover {
+  color: var(--vp-c-text-2);
+}
+
+.cnb-app .VPSidebar .VPSidebarItem .caret-icon {
+  font-size: 13.333px;
+}
+
+/* 右侧目录 */
+.cnb-app .VPDocAsideOutline .outline-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--vp-c-text-1);
+}
+
+.cnb-app .VPDocAsideOutline .outline-link {
+  font-size: 13px;
+  line-height: 28px;
+  color: var(--vp-c-text-2);
+  transition: color 0.25s ease;
+}
+
+.cnb-app .VPDocAsideOutline .outline-link:hover,
+.cnb-app .VPDocAsideOutline .outline-link.active {
+  color: var(--vp-c-brand-1);
+}
+
+.cnb-app .VPDocAsideOutline .outline-marker {
+  width: 2px;
+  background-color: var(--vp-c-brand-1);
+}
+
+/* 面包屑 */
+.cnb-breadcrumb {
+  margin-bottom: 28px;
+  padding-left: 8px;
+  border-left: 2px solid var(--vp-c-brand-1);
+}
+
+.cnb-breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.cnb-breadcrumb li {
+  display: flex;
+  align-items: center;
+}
+
+.cnb-breadcrumb-link {
+  color: var(--vp-c-brand-2);
+  font-weight: 700;
+  text-decoration: none;
+  transition: color 0.25s ease;
+}
+
+.cnb-breadcrumb-link:hover {
+  color: var(--vp-c-brand-1);
+}
+
+.cnb-breadcrumb-sep {
+  margin-left: 4px;
+  color: var(--vp-c-border);
+}
+
+.cnb-breadcrumb-current {
+  color: var(--vp-c-text-3);
+}
+
+/* 正文排版 */
