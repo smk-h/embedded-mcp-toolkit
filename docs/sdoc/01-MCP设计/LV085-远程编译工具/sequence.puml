@@ -1,0 +1,99 @@
+@startuml ssh-build-sequence
+!theme plain
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Segoe UI"
+skinparam ArrowColor #5A5A5A
+skinparam ArrowFontColor #333333
+skinparam ArrowFontSize 12
+skinparam SequenceParticipantBorderColor #7A93BE
+skinparam SequenceParticipantBackgroundColor #DCE9FB
+skinparam SequenceParticipantFontColor #1F2933
+skinparam SequenceLifeLineBorderColor #7A93BE
+skinparam SequenceGroupBackgroundColor #F7F9FC
+skinparam SequenceGroupBorderColor #7A93BE
+skinparam NoteBackgroundColor #FFFBE6
+skinparam NoteBorderColor #E0B400
+skinparam NoteFontColor #5C4A00
+
+title ssh_build 一次远程编译的完整时序
+
+participant "MCP Client\n(AI 编程助手)" as C #DCE9FB
+participant "MCP Server\nssh_build (build.ts)" as S #DDF3E4
+participant "sshStore\n会话表 + SessionMutex" as T #F7F9FC
+participant "远端编译服务器\n(sshd + 交互 Shell)" as R #FFF3D6
+
+== 阶段 1：前置建立 SSH 会话（ssh_shell_open，一次） ==
+
+C -> S : tools/call ssh_shell_open(device)
+S -> R : SSHShell.open()\n建立 SSH 连接 + 打开交互 Shell
+R --> S : banner / 登录提示符
+S -> T : sshStore.create(shell)\n分配 session_id，绑定 SessionMutex
+T --> S : session_id = ssh_1
+S --> C : Session ssh_1 opened\n+ banner
+
+== 阶段 2：发起 ssh_build，查找会话并加锁 ==
+
+C -> S : tools/call ssh_build(session_id, command)\ncwd? / timeoutMs=600000\npollInterval=2000 / classify=true
+S -> T : sshStore.get(session_id)
+note right of S
+  若未找到会话：
+  直接返回 Session ssh_1 not found.
+  找到会话则进入 withLock 串行执行
+end note
+
+S -> T : sshStore.withLock(session_id)\n获取该会话的互斥锁
+T --> S : 获得锁
+note over S, T
+  同一 SSH 会话同一时间仅允许一个编译任务；
+  锁覆盖整个流程：构造命令 → 发送 → 剥回显 → 轮询 → 分类
+end note
+
+== 阶段 3：构造命令、发送并剥离 PTY 回显 ==
+
+S -> S : buildRemoteCommand(command, cwd)\n拼接 2>&1 与完成标记
+note over S, R
+  有 cwd: (cd <cwd> && <command> 2>&1); echo ___MCP_BUILD_DONE___:$?
+  无 cwd: <command> 2>&1; echo ___MCP_BUILD_DONE___:$?
+end note
+
+S -> S : shell.drain() 清空旧缓冲区
+S -> R : shell.write(fullCommand, 0)\n追加写入 SSH 会话
+R --> S : PTY 回显（命令原文行，以 \\n 结束）
+S -> S : 剥离 PTY 回显\n每 200ms drain 一次，最多 10 次\n截掉首个换行前的整行，保留后续真实输出
+
+== 阶段 4：轮询完成标记 ==
+
+note over R, S
+  编译期间 stdout / stderr 已合并（2>&1），
+  日志持续经 SSH 通道写入会话缓冲区
+end note
+
+loop 每 pollInterval（默认 2s）drain 一次，直到匹配标记或超过 timeoutMs
+  S -> S : allOutput += shell.drain()\n正则搜索 ___MCP_BUILD_DONE___:(数字)
+end
+
+alt 匹配到完成标记
+  S -> S : exitCode = parseInt(match[1])\n截断标记及其后内容并 trimEnd
+else timeoutMs 到期仍未匹配
+  S -> S : timedOut = true，exitCode = -1\n保留已收集的部分输出
+end
+
+== 阶段 5：清理输出、分类或截尾、释放锁并返回 ==
+
+S -> S : sanitize(allOutput)
+
+alt classify = true（默认）
+  S -> S : 逐行分类 error / warning / info\nformatBuildResult(collector, exitCode, session_id)
+else classify = false
+  S -> S : tailLines(allOutput, 50)
+end
+
+S -> T : finally release()\n释放会话互斥锁
+S --> C : 结构化编译结果\nBUILD SUCCESS / FAILED (exit code)\nSummary + ERRORS + WARNINGS\n或普通模式：header + 原始输出尾部 50 行
+note over C, S
+  超时返回前增加 timed out 与 Partial 统计前缀；
+  远程 SSH 启动场景会附加 routingHint 软提示，不影响正常执行
+end note
+
+@enduml
