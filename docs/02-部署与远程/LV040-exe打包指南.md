@@ -1,5 +1,7 @@
 <!-- more -->
 
+# exe 打包指南
+
 ## 一、 概述
 
 用 `npm run pack:exe` 把 MCP Server 打包成免 Node 的单文件 `embedded-mcp-toolkit.exe`，面向「Linux 通过 SSH 远程调用 Windows 上的 MCP」等不便预装 Node.js 的场景。

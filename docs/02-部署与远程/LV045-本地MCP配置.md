@@ -1,5 +1,7 @@
 <!-- more -->
 
+# 本地 MCP 配置
+
 ## 一、 功能定位
 
 `mcpcfg local` 命令解决的问题是：**在本机（Windows）其它项目目录里，让 AI 客户端（Claude Code / ZCode / opencode / DSH / CodeBuddy）直接使用 embedded-mcp-toolkit 的 MCP 服务**。

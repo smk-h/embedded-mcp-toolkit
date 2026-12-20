@@ -1,5 +1,7 @@
 <!-- more -->
 
+# dsh 客户端接入
+
 ## 一、 概述
 
 （1）**配置与启动**：如何在 DeepSeek Harness（下称 DSH，`dsh` CLI）中接入 `embedded-mcp-toolkit` 这台 MCP 服务器，让 DSH 会话里的 AI Agent 能直接使用 `mcp__embedded-board__*` 系列工具操作嵌入式板卡。

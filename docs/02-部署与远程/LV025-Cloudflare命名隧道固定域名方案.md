@@ -1,5 +1,7 @@
 <!-- more -->
 
+# Cloudflare 命名隧道固定域名方案
+
 > 本文回答 [CNB云环境访问Windows本地MCP方案](LV020-CNB云环境访问Windows本地MCP方案.md) 五、1 节留下的运维缺口：**Quick Tunnel 每次重启都换域名**，而远端 `~/.ssh/config` 里写死了域名。解法是把"匿名临时隧道"升级为"**命名隧道（Named Tunnel）**"，绑定一个自有、且 NS 托管在 Cloudflare 的域名，让地址固定不变。本文以真实域名 `sumumm.top` 为例，给出从迁移 NS 到 Windows、CNB 两侧配置落地的完整过程。
 >
 > 核心问题是三件事：**这个域名还能不能继续托管网页？隧道该用哪个名字？为什么非要把 DNS 从腾讯云搬到 Cloudflare？**

@@ -1,3 +1,5 @@
+# U-Boot 标记机制分析
+
 ## 一、 概述
 
 串口通道的 U-Boot 支持由三部分构成：设备配置里的 `serial.uboot` 检测规则、[`src/sdk/tools/serial/sessions.ts`](../../src/sdk/tools/serial/sessions.ts) 中按会话维护的「U-Boot 标记」，以及 [`src/sdk/tools/serial/uboot.ts`](../../src/sdk/tools/serial/uboot.ts) 提供的两个 MCP 工具（`serial_enter_uboot` / `serial_uboot_state`）。标记本身只是一个 `Set<string>` 里的 `session_id`，但它决定了 `serial_exec` 的 marker 包装风格与 2 级回落检测器选型，是整个 U-Boot 命令执行可靠性的中枢。

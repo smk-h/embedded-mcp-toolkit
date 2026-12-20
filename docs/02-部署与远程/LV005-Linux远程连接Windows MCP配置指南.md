@@ -1,5 +1,7 @@
 <!-- more -->
 
+# Linux 远程连接 Windows MCP 配置指南
+
 ## 一、 文档说明
 
 本指南用于在「远程 Agent + 本地 MCP」场景下，搭建 **Linux 编译服务器运行 Claude Code / ZCode / CodeBuddy、并远程连接 Windows 上的 MCP 服务** 的完整环境。

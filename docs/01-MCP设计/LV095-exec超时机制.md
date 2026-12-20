@@ -1,5 +1,7 @@
 <!-- more -->
 
+# exec 超时机制
+
 <a id="section_exec_timeout"></a>
 
 `serial_exec` / `ssh_shell_exec` / `adb_shell_exec` 这三个交互式 exec 工具，采用了**提示符检测 + 分类超时**机制。核心思路：**普通命令靠提示符检测自然结束，常驻命令（ping/logcat/top 等永不返回提示符的）才默认套用短超时熔断**。

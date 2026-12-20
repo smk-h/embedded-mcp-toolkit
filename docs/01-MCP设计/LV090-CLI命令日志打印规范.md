@@ -1,3 +1,5 @@
+# CLI 命令日志打印规范
+
 本项目交互式 CLI 命令（如 `sshd-config`）的终端输出统一采用 [`@clack/prompts`](https://github.com/bombshell-dev/clack/tree/main/packages/prompts) 的 `log` 对象。本文档约定各方法的选用规则与文本组织方式，供后续命令开发参考。
 
 ## 一、 核心原则

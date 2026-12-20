@@ -1,5 +1,7 @@
 <!-- more -->
 
+# dsh web 终端 MCP 日志打印原因分析
+
 ## 一、 问题现象
 
 在 `dsh web` 启动的终端里，通过 `cordis.patch.yml` 的 `insert` 挂载 MCP 服务器（`embedded-mcp-toolkit`）后，终端持续输出 MCP 子进程日志，包括 `[mcp] MCP server starting...`、`[mcp] stdin closed (client disconnected)`、`[mcp] power_shell_* tools not registered` 以及工具调用的 `┌─ #N BEGIN` / `└─ #N END` 行。而通过 IDE 内置 MCP 客户端（CodeBuddy 等）使用同一台服务器时，终端看不到这些打印。

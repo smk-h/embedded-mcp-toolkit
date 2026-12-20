@@ -1,5 +1,7 @@
 <!-- more -->
 
+# sshd-config 手动配置
+
 ## 一、 文档说明
 
 本文档是 [`sshd-config` 命令](../../src/cli/commands/sshd-config/index.ts)（Windows OpenSSH 免密登录环境配置）的**手动操作手册**。当该命令在部分 Windows 系统上无法正常使用时，参照本文档手工完成等效配置。
