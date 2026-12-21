@@ -71,25 +71,82 @@
   background-color: var(--vp-c-default-soft);
 }
 
-.cnb-app .VPNavBarSearch {
-  padding-left: 28px;
+/* 桌面宽度：搜索框是 200px 宽的圆角输入框样式。768px 以下沿用 VitePress 默认的
+   纯图标按钮（48px），否则会和右侧的汉堡按钮一起被挤出屏幕 */
+@media (min-width: 768px) {
+  .cnb-app .VPNavBarSearch {
+    padding-left: 28px;
+  }
+
+  .cnb-app .VPNavBarSearch #local-search {
+    width: 200px;
+    max-width: 200px;
+  }
+
+  .cnb-app .DocSearch-Button {
+    height: 40px;
+    border-radius: 8px;
+    background-color: var(--vp-c-bg-alt);
+    transition: border-color 0.25s ease, background-color 0.25s ease;
+  }
+
+  .cnb-app .DocSearch-Button:hover {
+    border-color: var(--vp-c-brand-1);
+    background-color: var(--vp-c-bg-alt);
+  }
 }
 
-.cnb-app .VPNavBarSearch #local-search {
-  width: 200px;
-  max-width: 200px;
+/* 768~959px：一行放不下完整的搜索框、菜单和"更多"按钮，搜索按钮收成纯图标，
+   避免导航栏横向溢出把右侧按钮挤出屏幕（上界取 959.98px 以兼容小数宽度的视口） */
+@media (min-width: 768px) and (max-width: 959.98px) {
+  .cnb-app .VPNavBarSearch {
+    padding-left: 24px;
+  }
+
+  .cnb-app .VPNavBarSearch #local-search {
+    width: 48px;
+    max-width: 48px;
+  }
+
+  .cnb-app .DocSearch-Button {
+    justify-content: center;
+    width: 48px;
+    padding: 0;
+    border: none;
+    background-color: transparent;
+  }
+
+  .cnb-app .DocSearch-Button:hover {
+    border-color: transparent;
+  }
+
+  .cnb-app .DocSearch-Button-Placeholder,
+  .cnb-app .DocSearch-Button-Keys {
+    display: none;
+  }
+
+  .cnb-app .DocSearch-Button .DocSearch-Search-Icon {
+    margin-right: 0;
+  }
 }
 
-.cnb-app .DocSearch-Button {
-  height: 40px;
-  border-radius: 8px;
-  background-color: var(--vp-c-bg-alt);
-  transition: border-color 0.25s ease, background-color 0.25s ease;
-}
+/* 极窄屏：站点标题可收缩并显示省略号，保证汉堡按钮始终留在屏幕内 */
+@media (max-width: 359px) {
+  .cnb-app .VPNavBar .container > .title,
+  .cnb-app .VPNavBarTitle {
+    flex-shrink: 1;
+    min-width: 0;
+  }
 
-.cnb-app .DocSearch-Button:hover {
-  border-color: var(--vp-c-brand-1);
-  background-color: var(--vp-c-bg-alt);
+  .cnb-app .VPNavBarTitle .title {
+    min-width: 0;
+  }
+
+  .cnb-app .VPNavBarTitle .title > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .cnb-app .VPNavBar .divider-line {

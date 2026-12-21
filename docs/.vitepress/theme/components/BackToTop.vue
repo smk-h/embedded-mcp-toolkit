@@ -2,14 +2,19 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useData } from 'vitepress'
 
+// 停止滚动多久后把百分比换成箭头（对齐 CNB 文档）
+const IDLE_MS = 1000
+
 const { frontmatter } = useData()
 const isHome = computed(() => frontmatter.value.layout === 'home')
 const visible = ref(false)
 const progress = ref(0)
-const circumference = 2 * Math.PI * 20
+const isScrolling = ref(false)
+const circumference = 2 * Math.PI * 22
 const dash = computed(() => `${circumference * progress.value} ${circumference}`)
 
 let ticking = false
+let idleTimer = 0
 
 function update() {
   ticking = false
@@ -19,10 +24,20 @@ function update() {
   visible.value = scrollTop > 200
 }
 
-function onScroll() {
+function requestUpdate() {
   if (ticking) return
   ticking = true
   requestAnimationFrame(update)
+}
+
+function onScroll() {
+  // 滚动期间显示百分比；每次滚动重新计时，计时结束回到箭头
+  isScrolling.value = true
+  window.clearTimeout(idleTimer)
+  idleTimer = window.setTimeout(() => {
+    isScrolling.value = false
+  }, IDLE_MS)
+  requestUpdate()
 }
 
 function scrollToTop() {
@@ -31,13 +46,14 @@ function scrollToTop() {
 
 onMounted(() => {
   window.addEventListener('scroll', onScroll, { passive: true })
-  window.addEventListener('resize', onScroll)
+  window.addEventListener('resize', requestUpdate)
   update()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('scroll', onScroll)
-  window.removeEventListener('resize', onScroll)
+  window.removeEventListener('resize', requestUpdate)
+  window.clearTimeout(idleTimer)
 })
 </script>
 
@@ -46,15 +62,19 @@ onBeforeUnmount(() => {
     <button
       v-if="!isHome && visible"
       class="cnb-backtop"
+      :class="{ 'is-idle': !isScrolling }"
       type="button"
       aria-label="回到顶部"
       title="回到顶部"
       @click="scrollToTop"
     >
-      <svg viewBox="0 0 44 44" aria-hidden="true">
-        <circle cx="22" cy="22" r="20" :stroke-dasharray="dash" />
+      <svg class="cnb-backtop-ring" viewBox="0 0 48 48" aria-hidden="true">
+        <circle cx="24" cy="24" r="22" :stroke-dasharray="dash" />
       </svg>
-      <span>{{ Math.round(progress * 100) }}%</span>
+      <svg class="cnb-backtop-icon" viewBox="0 0 48 48" aria-hidden="true">
+        <path d="M24 14.1V42M12 26l12-12l12 12M12 6h24" />
+      </svg>
+      <span class="cnb-backtop-percent">{{ Math.round(progress * 100) }}%</span>
     </button>
   </Transition>
 </template>

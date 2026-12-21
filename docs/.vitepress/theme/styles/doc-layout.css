@@ -6,8 +6,9 @@
   transition: padding-left 0.25s ease;
 }
 
+/* 960px 以下没有左侧边栏，正文两侧只留一层内边距：768px 以下 24px，与 CNB 文档一致 */
 .cnb-app .VPDoc {
-  padding: 48px 32px 0;
+  padding: 32px 24px 0;
 }
 
 @media (min-width: 1440px) {
@@ -36,7 +37,25 @@
 }
 
 .cnb-app .VPDoc .container > .content {
-  padding: 0 32px 128px;
+  padding: 0 0 96px;
+}
+
+@media (min-width: 768px) {
+  .cnb-app .VPDoc {
+    padding: 48px 32px 0;
+  }
+
+  .cnb-app .VPDoc .container > .content {
+    padding-bottom: 128px;
+  }
+}
+
+/* 960px 起有左侧边栏，正文两侧再各留 32px，与侧边栏、右侧目录隔开 */
+@media (min-width: 960px) {
+  .cnb-app .VPDoc .container > .content {
+    padding-right: 32px;
+    padding-left: 32px;
+  }
 }
 
 .cnb-app .VPDoc .container {
