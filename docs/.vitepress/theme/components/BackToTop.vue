@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useData } from 'vitepress'
-
-// 停止滚动多久后把百分比换成箭头（对齐 CNB 文档）
-const IDLE_MS = 1000
+import { useThemeOptions } from '../config'
 
 const { frontmatter } = useData()
+const options = useThemeOptions()
 const isHome = computed(() => frontmatter.value.layout === 'home')
 const visible = ref(false)
 const progress = ref(0)
@@ -21,7 +20,7 @@ function update() {
   const scrollTop = window.scrollY || document.documentElement.scrollTop
   const max = document.documentElement.scrollHeight - window.innerHeight
   progress.value = max > 0 ? Math.min(1, Math.max(0, scrollTop / max)) : 0
-  visible.value = scrollTop > 200
+  visible.value = scrollTop > options.value.backToTop.visibleOffset
 }
 
 function requestUpdate() {
@@ -36,7 +35,7 @@ function onScroll() {
   window.clearTimeout(idleTimer)
   idleTimer = window.setTimeout(() => {
     isScrolling.value = false
-  }, IDLE_MS)
+  }, options.value.backToTop.idleMs)
   requestUpdate()
 }
 

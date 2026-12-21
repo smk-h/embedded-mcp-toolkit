@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useData } from 'vitepress'
+import { useThemeOptions } from '../config'
 
 const { frontmatter } = useData()
+const options = useThemeOptions()
 const isHome = computed(() => frontmatter.value.layout === 'home')
 const collapsed = ref(false)
-const STORAGE_KEY = 'embedded-docs-sidebar-collapsed'
+const storageKey = options.value.sidebarToggle.storageKey
 
 function apply(value: boolean) {
   collapsed.value = value
@@ -16,7 +18,7 @@ function toggle() {
   const next = !collapsed.value
   apply(next)
   try {
-    localStorage.setItem(STORAGE_KEY, next ? '1' : '0')
+    localStorage.setItem(storageKey, next ? '1' : '0')
   } catch {
     // ignore storage access errors
   }
@@ -25,7 +27,7 @@ function toggle() {
 onMounted(() => {
   let saved = false
   try {
-    saved = localStorage.getItem(STORAGE_KEY) === '1'
+    saved = localStorage.getItem(storageKey) === '1'
   } catch {
     saved = false
   }

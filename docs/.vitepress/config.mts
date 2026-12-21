@@ -165,5 +165,18 @@ export default defineConfig({
       linkLabel: '回到首页',
       linkText: '回到首页',
     },
+
+    cnb: {
+      breadcrumb: {
+        categories: {
+          '01-MCP设计': { label: 'MCP 设计', link: '/01-MCP设计/LV005-项目简介.html' },
+          '02-部署与远程': { label: '部署与远程', link: '/02-部署与远程/LV010-sshd-config手动配置.html' },
+          '03-使用指南': { label: '使用指南', link: '/03-使用指南/LV005-配置指南.html' },
+        },
+      },
+      sidebarToggle: {
+        storageKey: 'embedded-docs-sidebar-collapsed',
+      },
+    },
   },
 })

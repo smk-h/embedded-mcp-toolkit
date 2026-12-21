@@ -1,0 +1,46 @@
+/* ==========================================================================
+   面包屑
+   ========================================================================== */
+
+.cnb-breadcrumb {
+  margin-bottom: 28px;
+  padding-left: 8px;
+  border-left: 2px solid var(--vp-c-brand-1);
+}
+
+.cnb-breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.cnb-breadcrumb li {
+  display: flex;
+  align-items: center;
+}
+
+.cnb-breadcrumb-link {
+  color: var(--vp-c-brand-2);
+  font-weight: 700;
+  text-decoration: none;
+  transition: color 0.25s ease;
+}
+
+.cnb-breadcrumb-link:hover {
+  color: var(--vp-c-brand-1);
+}
+
+.cnb-breadcrumb-sep {
+  margin-left: 4px;
+  color: var(--vp-c-border);
+}
+
+.cnb-breadcrumb-current {
+  color: var(--vp-c-text-3);
+}
