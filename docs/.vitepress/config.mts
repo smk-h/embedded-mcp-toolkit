@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitepress'
+import { cnbThemePlugin } from '@docs-site/vitepress-theme-cnb/plugin'
 
 const repoUrl = 'https://github.com/smk-h/embedded-mcp-toolkit'
 const base = (process.env.DOCS_BASE || '/embedded-mcp-toolkit/').replace(/\/?$/, '/')
@@ -88,6 +89,7 @@ export default defineConfig({
   ignoreDeadLinks: true,
 
   vite: {
+    plugins: [cnbThemePlugin()],
     publicDir: fileURLToPath(new URL('../public', import.meta.url)),
   },
 
